@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.core.config import settings
+from app.core.config import DATA_DIR, settings
 from app.core.database import Base, SessionLocal, engine
 from app.routers import (
     admin,
@@ -24,15 +25,21 @@ from app.routers import (
 )
 from app.seed.seed_data import seed_archive
 
+logger = logging.getLogger("skillfossil.startup")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
     try:
-        seed_archive(db)
-    finally:
-        db.close()
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_archive(db)
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Database initialization warning during lifespan (DATA_DIR=%s)", DATA_DIR)
+        raise
     yield
 
 
@@ -46,6 +53,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
@@ -85,6 +93,22 @@ app.include_router(gi.router, prefix=API_PREFIX)
 app.include_router(travel.router, prefix=API_PREFIX)
 app.include_router(dispatch.router, prefix=API_PREFIX)
 app.include_router(voyage.router, prefix=API_PREFIX)
+
+
+@app.get("/")
+def root():
+    return {
+        "status": "ok",
+        "service": settings.APP_NAME,
+        "api_prefix": API_PREFIX,
+        "health": "/health",
+        "docs": "/docs",
+    }
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
 
 
 @app.get("/health")

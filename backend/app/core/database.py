@@ -10,6 +10,7 @@ def _make_engine():
     connect_args = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 30
     engine = create_engine(url, connect_args=connect_args, future=True)
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")

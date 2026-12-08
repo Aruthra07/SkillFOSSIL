@@ -1,19 +1,49 @@
+import os
+import tempfile
 from pathlib import Path
 from typing import List
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-import os
-
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-# Vercel allows temporary writes inside /tmp.
-if os.environ.get("VERCEL") == "1":
-    DATA_DIR = Path("/tmp/skillfossil-data")
-else:
-    DATA_DIR = BASE_DIR / "data"
 
+def _is_writable_dir(path: Path) -> bool:
+    """Verify whether a directory can actually be created and written to (handles read-only /var/task on Vercel)."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _is_serverless_env() -> bool:
+    return bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("VERCEL_ENV")
+        or os.environ.get("VERCEL_URL")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        or str(BASE_DIR).startswith("/var/task")
+    )
+
+
+def _resolve_data_dir() -> Path:
+    local_data = BASE_DIR / "data"
+    if not _is_serverless_env() and _is_writable_dir(local_data):
+        return local_data
+    tmp_data = Path(tempfile.gettempdir()) / "skillfossil-data"
+    tmp_data.mkdir(parents=True, exist_ok=True)
+    return tmp_data
+
+
+DATA_DIR = _resolve_data_dir()
 MEDIA_VAULT_DIR = DATA_DIR / "media_vault"
+MEDIA_VAULT_DIR.mkdir(parents=True, exist_ok=True)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -63,12 +93,35 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> List[str]:
         origins = [o.strip() for o in self.FRONTEND_ORIGIN.split(",") if o.strip()]
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = os.environ.get(env_key, "").strip()
+            if host:
+                origin = host if host.startswith("http") else f"https://{host}"
+                if origin not in origins:
+                    origins.append(origin)
         for default_origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
             if default_origin not in origins:
                 origins.append(default_origin)
         return origins
 
 
+def _sanitize_database_url(raw_url: str) -> str:
+    url = (raw_url or "").strip()
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    if url.startswith("sqlite") and ":memory:" not in url:
+        # Guard against env overrides like sqlite:///./data/heritage_archive.db on read-only serverless hosts
+        raw_path = url.split("sqlite:///", 1)[-1] if "sqlite:///" in url else ""
+        if raw_path:
+            target = Path(raw_path)
+            if not target.is_absolute():
+                target = BASE_DIR / target
+            if _is_serverless_env() and not str(target).startswith(tempfile.gettempdir()):
+                return f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+            if not _is_writable_dir(target.parent):
+                return f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+    return url
+
+
 settings = Settings()
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-MEDIA_VAULT_DIR.mkdir(parents=True, exist_ok=True)
+settings.DATABASE_URL = _sanitize_database_url(settings.DATABASE_URL)
