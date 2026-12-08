@@ -47,10 +47,12 @@ export default function HeritageJournalPage() {
       const sp = new URLSearchParams();
       sp.set("limit", "12");
       sp.set("offset", String(offset));
-      if (catFilter && catFilter !== "Latest Discoveries") sp.set("category", catFilter);
-      if (catFilter === "GI Heritage") sp.set("q", "heritage");
+      if (catFilter && catFilter !== "Latest Discoveries" && catFilter !== "GI Heritage") {
+        sp.set("category", catFilter);
+      }
+      const effectiveQ = q.trim() || (catFilter === "GI Heritage" ? "heritage" : "");
+      if (effectiveQ) sp.set("q", effectiveQ);
       if (sourceFilter) sp.set("source_id", sourceFilter);
-      if (q) sp.set("q", q);
       const [artRes, srcRes] = await Promise.all([
         apiFetch<any>(`/dispatch/articles?${sp.toString()}`, { skipAuth: true }),
         apiFetch<{ items: any[] }>("/dispatch/sources", { skipAuth: true }),
@@ -194,8 +196,26 @@ export default function HeritageJournalPage() {
       {error && <ArchiveStateBanner kind="error" message={error} onRetry={loadJournal} />}
 
       {!loading && articles.length === 0 ? (
-        <ParchmentCard accent="burgundy">
+        <ParchmentCard accent="burgundy" className="space-y-3">
           <p className="font-body text-sm">{t.journalEmpty}</p>
+          <div className="flex flex-wrap gap-2">
+            <BrassButton type="button" onClick={handleSyncFeeds} disabled={syncing}>
+              {syncing ? t.journalSyncing : t.journalSyncBtn}
+            </BrassButton>
+            {(q || catFilter || sourceFilter) && (
+              <BrassButton
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setQ("");
+                  setCatFilter("");
+                  setSourceFilter("");
+                }}
+              >
+                Reset Journal Filters
+              </BrassButton>
+            )}
+          </div>
         </ParchmentCard>
       ) : (
         <>

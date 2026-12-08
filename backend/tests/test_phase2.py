@@ -324,3 +324,29 @@ def test_tn_gi_intelligence_and_visual_discovery(client):
 
     dist_tut = client.get("/api/v1/gi/districts/Tuticorin").json()
     assert dist_tut["gi_count"] >= 4
+
+
+
+def test_universal_search_multimodule_and_empty_env_resilience(client, monkeypatch):
+    from app.core.config import Settings, _sanitize_database_url
+
+    # Empty Vercel environment variables must safely fall back to valid defaults
+    monkeypatch.setenv("SECRET_KEY", "")
+    monkeypatch.setenv("NOMINATIM_USER_AGENT", "")
+    monkeypatch.setenv("ACCESS_TOKEN_EXPIRE_MINUTES", "")
+    s = Settings()
+    assert len(s.SECRET_KEY) > 10
+    assert len(s.NOMINATIM_USER_AGENT) > 5
+    assert s.ACCESS_TOKEN_EXPIRE_MINUTES == 60
+    assert "sqlite" in _sanitize_database_url("")
+
+    # Universal search for "Madurai" returns GI, Atlas & Food hits accurately
+    sr = client.get("/api/v1/discovery/search?q=Madurai")
+    assert sr.status_code == 200
+    sdata = sr.json()
+    assert sdata["total"] >= 3
+    modules_hit = {r["module"] for r in sdata["results"]}
+    assert "gi" in modules_hit
+    assert "atlas" in modules_hit
+    assert "food" in modules_hit
+    assert any("Madurai" in r["title"] for r in sdata["results"])

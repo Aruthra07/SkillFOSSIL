@@ -92,8 +92,11 @@ class VectorStore:
             except Exception:
                 r_emb = []
             vec_sim = max(0.0, _cosine(q_emb, r_emb))
+            # Avoid noisy false positives from weak 64-d n-gram similarity when zero lexical tokens matched
+            if lexical == 0.0 and exact_bonus == 0.0 and vec_sim < 0.45:
+                continue
             score = round(0.55 * lexical + 0.35 * vec_sim + exact_bonus, 4)
-            if score > 0.08:
+            if score > 0.12:
                 scored.append(
                     {
                         "chunk_id": row.id,

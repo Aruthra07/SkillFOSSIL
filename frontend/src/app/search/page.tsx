@@ -19,11 +19,16 @@ function SearchInner() {
   const [error, setError] = useState<string | null>(null);
 
   const runSearch = async (queryText: string) => {
-    if (!queryText.trim()) return;
+    const clean = queryText.trim();
+    if (!clean) {
+      setRes(null);
+      setError("Please enter a keyword, GI product, place, dish, or heritage topic to search.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const sp = new URLSearchParams({ q: queryText.trim() });
+      const sp = new URLSearchParams({ q: clean });
       if (moduleFilter) sp.set("module", moduleFilter);
       const data = await apiFetch<any>(`/discovery/search?${sp.toString()}`);
       setRes(data);
@@ -35,8 +40,18 @@ function SearchInner() {
   };
 
   useEffect(() => {
-    if (initialQ) runSearch(initialQ);
-  }, [initialQ, moduleFilter]);
+    if (initialQ) {
+      setQ(initialQ);
+      runSearch(initialQ);
+    }
+  }, [initialQ]);
+
+  useEffect(() => {
+    if (q.trim()) {
+      runSearch(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleFilter]);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
@@ -63,7 +78,11 @@ function SearchInner() {
             className="flex-1 border border-[#80603A] bg-[#F4E8CE] px-3 py-2 text-sm"
           />
           <select value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} className="border border-[#80603A] bg-[#F4E8CE] px-3 py-2 text-xs">
-            <option value="">All Five Worlds</option>
+            <option value="">All Archive Worlds</option>
+            <option value="gi">GI Heritage Explorer</option>
+            <option value="atlas">Cultural Atlas &amp; Places</option>
+            <option value="food">Traditional Food</option>
+            <option value="journal">Heritage Journal (RSS)</option>
             <option value="culture">CultureGraph</option>
             <option value="skill">SkillFossil</option>
             <option value="heritage">HeritageAR</option>

@@ -1,8 +1,9 @@
 import os
 import tempfile
 from pathlib import Path
-from typing import List
+from typing import Any, List
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +45,20 @@ DATA_DIR = _resolve_data_dir()
 MEDIA_VAULT_DIR = DATA_DIR / "media_vault"
 MEDIA_VAULT_DIR.mkdir(parents=True, exist_ok=True)
 
+DEFAULT_SQLITE_URL = f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+_STRING_DEFAULTS = {
+    "APP_ENV": "development",
+    "APP_NAME": "The Living Heritage Archive",
+    "SECRET_KEY": "dev-living-heritage-secret-key-change-in-production-92f8a1",
+    "MEDIA_SIGNING_SECRET": "dev-media-signing-secret-change-in-production-4c19d7",
+    "FRONTEND_ORIGIN": "http://localhost:3000",
+    "DATABASE_URL": DEFAULT_SQLITE_URL,
+    "GEMINI_MODEL": "gemini-2.5-flash",
+    "GEMINI_EMBEDDING_MODEL": "text-embedding-004",
+    "WHISPER_MODEL": "base",
+    "NOMINATIM_USER_AGENT": "TheLivingHeritageArchive/1.0 (https://github.com/Aruthra07/SkillFOSSIL)",
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -52,13 +67,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_ENV: str = "development"
-    APP_NAME: str = "The Living Heritage Archive"
-    SECRET_KEY: str = "dev-living-heritage-secret-key-change-in-production-92f8a1"
-    MEDIA_SIGNING_SECRET: str = "dev-media-signing-secret-change-in-production-4c19d7"
-    FRONTEND_ORIGIN: str = "http://localhost:3000"
+    APP_ENV: str = _STRING_DEFAULTS["APP_ENV"]
+    APP_NAME: str = _STRING_DEFAULTS["APP_NAME"]
+    SECRET_KEY: str = _STRING_DEFAULTS["SECRET_KEY"]
+    MEDIA_SIGNING_SECRET: str = _STRING_DEFAULTS["MEDIA_SIGNING_SECRET"]
+    FRONTEND_ORIGIN: str = _STRING_DEFAULTS["FRONTEND_ORIGIN"]
 
-    DATABASE_URL: str = f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+    DATABASE_URL: str = DEFAULT_SQLITE_URL
 
     # Optional external integrations
     NEO4J_URI: str = ""
@@ -67,9 +82,9 @@ class Settings(BaseSettings):
     QDRANT_URL: str = ""
     QDRANT_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
-    WHISPER_MODEL: str = "base"
+    GEMINI_MODEL: str = _STRING_DEFAULTS["GEMINI_MODEL"]
+    GEMINI_EMBEDDING_MODEL: str = _STRING_DEFAULTS["GEMINI_EMBEDDING_MODEL"]
+    WHISPER_MODEL: str = _STRING_DEFAULTS["WHISPER_MODEL"]
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     S3_BUCKET: str = ""
@@ -77,7 +92,7 @@ class Settings(BaseSettings):
     S3_ENDPOINT_URL: str = ""
 
     # Phase 2: Real-world Geo, Travel, Transport & Editorial Integrations
-    NOMINATIM_USER_AGENT: str = "TheLivingHeritageArchive/1.0 (https://github.com/living-heritage-archive)"
+    NOMINATIM_USER_AGENT: str = _STRING_DEFAULTS["NOMINATIM_USER_AGENT"]
     OPENROUTESERVICE_API_KEY: str = ""
     MAPTILER_API_KEY: str = ""
     GEOAPIFY_API_KEY: str = ""
@@ -90,11 +105,46 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
     MAX_UPLOAD_MB: int = 100
 
+    @field_validator(
+        "APP_ENV",
+        "APP_NAME",
+        "SECRET_KEY",
+        "MEDIA_SIGNING_SECRET",
+        "FRONTEND_ORIGIN",
+        "DATABASE_URL",
+        "GEMINI_MODEL",
+        "GEMINI_EMBEDDING_MODEL",
+        "WHISPER_MODEL",
+        "NOMINATIM_USER_AGENT",
+        mode="before",
+    )
+    @classmethod
+    def _fallback_empty_strings(cls, v: Any, info: Any) -> str:
+        # Handle Vercel env vars imported as empty strings ("") without breaking URLs, auth, or User-Agent headers
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return _STRING_DEFAULTS.get(info.field_name, "")
+        return str(v).strip()
+
+    @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES", "REFRESH_TOKEN_EXPIRE_DAYS", "MAX_UPLOAD_MB", mode="before")
+    @classmethod
+    def _fallback_empty_ints(cls, v: Any, info: Any) -> int:
+        defaults = {"ACCESS_TOKEN_EXPIRE_MINUTES": 60, "REFRESH_TOKEN_EXPIRE_DAYS": 14, "MAX_UPLOAD_MB": 100}
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return defaults[info.field_name]
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return defaults[info.field_name]
+
     @property
     def cors_origins(self) -> List[str]:
-        origins = [o.strip() for o in self.FRONTEND_ORIGIN.split(",") if o.strip()]
+        origins: List[str] = []
+        for raw in self.FRONTEND_ORIGIN.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
         for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
-            host = os.environ.get(env_key, "").strip()
+            host = os.environ.get(env_key, "").strip().rstrip("/")
             if host:
                 origin = host if host.startswith("http") else f"https://{host}"
                 if origin not in origins:
@@ -107,19 +157,20 @@ class Settings(BaseSettings):
 
 def _sanitize_database_url(raw_url: str) -> str:
     url = (raw_url or "").strip()
+    if not url:
+        return DEFAULT_SQLITE_URL
     if url.startswith("postgres://"):
         return "postgresql://" + url[len("postgres://"):]
     if url.startswith("sqlite") and ":memory:" not in url:
-        # Guard against env overrides like sqlite:///./data/heritage_archive.db on read-only serverless hosts
         raw_path = url.split("sqlite:///", 1)[-1] if "sqlite:///" in url else ""
         if raw_path:
             target = Path(raw_path)
             if not target.is_absolute():
                 target = BASE_DIR / target
             if _is_serverless_env() and not str(target).startswith(tempfile.gettempdir()):
-                return f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+                return DEFAULT_SQLITE_URL
             if not _is_writable_dir(target.parent):
-                return f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+                return DEFAULT_SQLITE_URL
     return url
 
 

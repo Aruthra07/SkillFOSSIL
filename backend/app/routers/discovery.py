@@ -8,12 +8,16 @@ from app.core.database import get_db
 from app.core.rbac import get_optional_current_user
 from app.integrations.ai_service import ai_service
 from app.integrations.vector_store import vector_store
+from app.models.atlas import CulturalPlace
 from app.models.auth import User
 from app.models.culture import CulturalRecord
+from app.models.editorial import RSSArticle
+from app.models.gi import GIProduct
 from app.models.heritage_ar import HeritageSite
 from app.models.knowledge import Bookmark, Collection
 from app.models.memory_bridge import Interview, KnowledgeKeeper
 from app.models.skill_fossil import Skill
+from app.models.voyage import RegionalFood
 
 
 router = APIRouter(prefix="/discovery", tags=["Discovery & Shared Intelligence"])
@@ -182,17 +186,25 @@ def universal_search(
     current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
-    modules = [module] if module else ["culture", "skill", "heritage", "memory_bridge", "echo"]
+    q_clean = (q or "").strip()
+    q_low = q_clean.lower()
+    all_modules = ["culture", "skill", "heritage", "memory_bridge", "echo", "gi", "atlas", "food", "journal"]
+    modules = [module] if module else all_modules
     if not current_user or not include_private_memories:
         modules = [m for m in modules if m != "echo"]
 
-    hits = vector_store.search(
-        db,
-        query=q,
-        current_user_id=current_user.id if current_user else None,
-        modules=modules,
-        include_private_owned=bool(current_user and include_private_memories),
-        limit=24,
+    vector_modules = [m for m in modules if m in ("culture", "skill", "heritage", "memory_bridge", "echo")]
+    hits = (
+        vector_store.search(
+            db,
+            query=q_clean,
+            current_user_id=current_user.id if current_user else None,
+            modules=vector_modules,
+            include_private_owned=bool(current_user and include_private_memories),
+            limit=24,
+        )
+        if vector_modules
+        else []
     )
 
     href_map = {
@@ -204,7 +216,12 @@ def universal_search(
     }
 
     formatted = []
+    seen_keys = set()
     for h in hits:
+        key = (h["module"], h["ref_id"])
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
         meta = h.get("metadata", {})
         formatted.append(
             {
@@ -220,8 +237,159 @@ def universal_search(
             }
         )
 
+    def _add_sql_hit(mod: str, ref_id: str, title: str, excerpt: str, href: str, score: float, meta: dict):
+        key = (mod, ref_id)
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        formatted.append(
+            {
+                "module": mod,
+                "ref_id": ref_id,
+                "title": title,
+                "excerpt": (excerpt or "")[:260],
+                "score": round(score, 3),
+                "visibility": "public",
+                "timestamp_sec": None,
+                "href": href,
+                "metadata": meta,
+            }
+        )
+
+    like = f"%{q_clean}%"
+
+    if "gi" in modules:
+        gi_rows = (
+            db.query(GIProduct)
+            .filter(
+                GIProduct.name.ilike(like)
+                | GIProduct.tamil_name.ilike(like)
+                | GIProduct.alternate_names_json.ilike(like)
+                | GIProduct.district.ilike(like)
+                | GIProduct.category.ilike(like)
+                | GIProduct.description.ilike(like)
+            )
+            .limit(12)
+            .all()
+        )
+        for gp in gi_rows:
+            exact = q_low in (gp.name or "").lower() or q_low in (gp.district or "").lower()
+            _add_sql_hit(
+                "gi",
+                gp.id,
+                gp.name,
+                f"{gp.district}, {gp.state} · {gp.category} — {gp.description}",
+                f"/gi?slug={gp.slug}",
+                0.96 if exact else 0.78,
+                {"district": gp.district, "state": gp.state, "category": gp.category, "tamil_name": gp.tamil_name},
+            )
+
+    if "atlas" in modules:
+        pl_rows = (
+            db.query(CulturalPlace)
+            .filter(
+                CulturalPlace.name.ilike(like)
+                | CulturalPlace.local_name.ilike(like)
+                | CulturalPlace.district.ilike(like)
+                | CulturalPlace.cultural_significance.ilike(like)
+            )
+            .limit(8)
+            .all()
+        )
+        for pl in pl_rows:
+            _add_sql_hit(
+                "atlas",
+                pl.id,
+                pl.name,
+                f"{pl.district}, {pl.state} · {pl.place_category} — {pl.cultural_significance or pl.historical_background}",
+                f"/atlas?q={pl.name}",
+                0.93 if q_low in pl.name.lower() else 0.76,
+                {"district": pl.district, "state": pl.state},
+            )
+
+    if "food" in modules:
+        fd_rows = (
+            db.query(RegionalFood)
+            .filter(
+                RegionalFood.name.ilike(like)
+                | RegionalFood.local_name.ilike(like)
+                | RegionalFood.district.ilike(like)
+                | RegionalFood.cuisine_subregion.ilike(like)
+                | RegionalFood.short_description.ilike(like)
+            )
+            .limit(8)
+            .all()
+        )
+        for fd in fd_rows:
+            _add_sql_hit(
+                "food",
+                fd.id,
+                fd.name,
+                f"{fd.cuisine_subregion} ({fd.district}) · {fd.dish_category} — {fd.short_description}",
+                f"/atlas?q={fd.district or fd.name}",
+                0.91 if q_low in fd.name.lower() else 0.74,
+                {"district": fd.district, "subregion": fd.cuisine_subregion},
+            )
+
+    if "journal" in modules:
+        art_rows = (
+            db.query(RSSArticle)
+            .filter(RSSArticle.title.ilike(like) | RSSArticle.excerpt.ilike(like) | RSSArticle.region_tag.ilike(like))
+            .limit(6)
+            .all()
+        )
+        for art in art_rows:
+            _add_sql_hit(
+                "journal",
+                art.id,
+                art.title,
+                f"{art.category} — {art.excerpt}",
+                f"/dispatch?q={q_clean}",
+                0.85 if q_low in art.title.lower() else 0.70,
+                {"category": art.category, "canonical_url": art.canonical_url},
+            )
+
+    if "culture" in modules:
+        for rec in (
+            db.query(CulturalRecord)
+            .filter(
+                CulturalRecord.visibility == "public",
+                CulturalRecord.name.ilike(like) | CulturalRecord.region.ilike(like) | CulturalRecord.description.ilike(like),
+            )
+            .limit(6)
+            .all()
+        ):
+            _add_sql_hit("culture", rec.id, rec.name, f"{rec.region} — {rec.description}", f"/culture/{rec.id}", 0.88, {"region": rec.region})
+
+    if "skill" in modules:
+        for sk in (
+            db.query(Skill)
+            .filter(
+                Skill.visibility == "public",
+                Skill.name.ilike(like) | Skill.region.ilike(like) | Skill.description.ilike(like),
+            )
+            .limit(6)
+            .all()
+        ):
+            _add_sql_hit("skill", sk.id, sk.name, f"{sk.region} — {sk.description}", f"/skills/{sk.id}", 0.87, {"region": sk.region})
+
+    if "heritage" in modules:
+        for st in (
+            db.query(HeritageSite)
+            .filter(
+                HeritageSite.visibility == "public",
+                HeritageSite.name.ilike(like) | HeritageSite.region.ilike(like) | HeritageSite.documented_history.ilike(like),
+            )
+            .limit(6)
+            .all()
+        ):
+            _add_sql_hit("heritage", st.id, st.name, f"{st.region} — {st.documented_history}", f"/heritage/{st.id}", 0.87, {"region": st.region})
+
+    formatted.sort(key=lambda x: x["score"], reverse=True)
+    formatted = formatted[:30]
+
     return {
-        "query": q,
+        "query": q_clean,
         "ai_status": ai_service.service_status(),
         "total": len(formatted),
         "results": formatted,

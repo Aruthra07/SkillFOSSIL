@@ -1,10 +1,12 @@
 import calendar
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import html
 import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urljoin
 
 import feedparser
 import httpx
@@ -40,69 +42,138 @@ def _parse_entry_pub_date(entry: Any) -> Optional[datetime]:
     return None
 
 
+def _extract_entry_image(entry: Any) -> str:
+    for enc in entry.get("enclosures", []) or []:
+        if str(enc.get("type", "")).startswith("image") and enc.get("href"):
+            return str(enc["href"])
+    for mt in entry.get("media_thumbnail", []) or []:
+        if mt.get("url"):
+            return str(mt["url"])
+    for mc in entry.get("media_content", []) or []:
+        if mc.get("url") and str(mc.get("medium", "image")).startswith("image"):
+            return str(mc["url"])
+    raw_html = entry.get("summary") or entry.get("description") or ""
+    if not raw_html and entry.get("content"):
+        raw_html = (entry["content"][0] or {}).get("value", "")
+    m = re.search(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', raw_html, re.IGNORECASE)
+    return m.group(1) if m else ""
+
+
+def _fetch_single_feed(src_id: str, feed_url: str) -> Tuple[str, Optional[bytes], Optional[str]]:
+    """Fetch a single RSS/Atom feed with fallback browser User-Agent on 403."""
+    ua = settings.NOMINATIM_USER_AGENT or "TheLivingHeritageArchive/1.0"
+    accept_hdr = "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+    headers_list = [
+        {"User-Agent": ua, "Accept": accept_hdr},
+        {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+            "Accept": accept_hdr,
+        },
+    ]
+    last_err: Optional[str] = None
+    for idx, hdrs in enumerate(headers_list):
+        try:
+            resp = httpx.get(feed_url, headers=hdrs, timeout=5.0, follow_redirects=True)
+            if resp.status_code == 403 and idx == 0:
+                last_err = f"403 Forbidden for {feed_url}"
+                continue
+            resp.raise_for_status()
+            return src_id, resp.content, None
+        except Exception as exc:
+            last_err = str(exc)
+            if idx == 0 and "403" in last_err:
+                continue
+            break
+    return src_id, None, last_err or "Unknown feed fetch error"
+
+
 class RSSService:
     """Fetches and deduplicates verified heritage RSS/Atom feeds with publisher excerpts and authentic dates."""
 
     def sync_all_sources(self, db: Session) -> Dict[str, Any]:
         sources = db.query(RSSSource).filter(RSSSource.is_active.is_(True)).all()
+        if not sources:
+            return {"added_total": 0, "sources": []}
+
+        # Preload known canonical URLs & fingerprints so concurrent feeds never collide with autoflush=False
+        seen_urls = {r[0] for r in db.query(RSSArticle.canonical_url).all() if r[0]}
+        seen_fps = {r[0] for r in db.query(RSSArticle.content_fingerprint).all() if r[0]}
+
+        fetched_map: Dict[str, Tuple[Optional[bytes], Optional[str]]] = {}
+        with ThreadPoolExecutor(max_workers=min(8, len(sources))) as pool:
+            futures = [pool.submit(_fetch_single_feed, s.id, s.feed_url) for s in sources]
+            for fut in as_completed(futures):
+                sid, payload, err = fut.result()
+                fetched_map[sid] = (payload, err)
+
         added_total = 0
         results: List[Dict[str, Any]] = []
 
         for src in sources:
-            try:
-                resp = httpx.get(
-                    src.feed_url,
-                    headers={"User-Agent": settings.NOMINATIM_USER_AGENT},
-                    timeout=10.0,
-                    follow_redirects=True,
+            payload, fetch_err = fetched_map.get(src.id, (None, "No feed response"))
+            if fetch_err or not payload:
+                src.last_failed_at = datetime.now(timezone.utc)
+                src.reliability_status = "Degraded"
+                src.last_error = (fetch_err or "Feed empty")[:400]
+                db.add(
+                    DataSyncLog(
+                        source_name=src.name,
+                        sync_type="rss",
+                        status="failed",
+                        records_processed=0,
+                        message=src.last_error,
+                    )
                 )
-                resp.raise_for_status()
-                parsed = feedparser.parse(resp.content)
+                db.commit()
+                results.append({"source": src.name, "status": "failed", "error": src.last_error[:180]})
+                continue
+
+            try:
+                parsed = feedparser.parse(payload)
+                if getattr(parsed, "bozo", False) and not getattr(parsed, "entries", []):
+                    raise ValueError(f"Malformed XML feed: {getattr(parsed, 'bozo_exception', 'parse error')}")
+
                 added_for_src = 0
-                for entry in parsed.entries[:15]:
-                    link = (entry.get("link") or "").strip()
+                base_url = src.site_url or src.feed_url
+                for entry in (parsed.entries or [])[:15]:
+                    raw_link = (entry.get("link") or "").strip()
+                    link = urljoin(base_url, raw_link) if raw_link else ""
                     title = _strip_html(entry.get("title") or "")
                     if not link or not link.startswith("http") or not title:
                         continue
-                    summary_raw = _strip_html(entry.get("summary") or entry.get("description") or "")
+
+                    summary_html = entry.get("summary") or entry.get("description") or ""
+                    if not summary_html and entry.get("content"):
+                        summary_html = (entry["content"][0] or {}).get("value", "")
+                    summary_raw = _strip_html(summary_html)
                     excerpt = (summary_raw[:360] + "...") if len(summary_raw) > 360 else summary_raw
                     fingerprint = hashlib.sha256(f"{title.lower()}|{link}".encode("utf-8")).hexdigest()
+                    canon = link[:595]
 
-                    existing = (
-                        db.query(RSSArticle)
-                        .filter((RSSArticle.canonical_url == link) | (RSSArticle.content_fingerprint == fingerprint))
-                        .first()
-                    )
-                    if existing:
+                    if canon in seen_urls or fingerprint in seen_fps:
                         continue
 
-                    pub_dt = _parse_entry_pub_date(entry)
+                    seen_urls.add(canon)
+                    seen_fps.add(fingerprint)
 
-                    image_url = ""
-                    for enc in entry.get("enclosures", []):
-                        if str(enc.get("type", "")).startswith("image"):
-                            image_url = enc.get("href", "")
-                            break
-                    if not image_url:
-                        for mt in entry.get("media_thumbnail", []) or []:
-                            if mt.get("url"):
-                                image_url = mt["url"]
-                                break
+                    pub_dt = _parse_entry_pub_date(entry)
+                    image_url = _extract_entry_image(entry)
 
                     region_tag = ""
+                    hay = f"{title} {excerpt}".lower()
                     for cand in ("India", "Tamil Nadu", "Kerala", "Asia", "UNESCO", "Europe", "Egypt", "Greece", "Rome"):
-                        if cand.lower() in f"{title} {excerpt}".lower():
+                        if cand.lower() in hay:
                             region_tag = cand
                             break
 
                     db.add(
                         RSSArticle(
                             rss_source_id=src.id,
-                            canonical_url=link[:595],
+                            canonical_url=canon,
                             content_fingerprint=fingerprint,
                             title=title[:315],
                             excerpt=excerpt,
-                            author=(entry.get("author") or src.name)[:175],
+                            author=_strip_html(entry.get("author") or src.name)[:175],
                             image_url=image_url[:590],
                             category=src.category,
                             region_tag=region_tag,
@@ -124,8 +195,11 @@ class RSSService:
                         message=f"Fetched {len(parsed.entries)} entries, stored {added_for_src} new excerpts",
                     )
                 )
+                db.commit()
                 results.append({"source": src.name, "status": "success", "added": added_for_src})
             except Exception as exc:
+                db.rollback()
+                src = db.query(RSSSource).filter(RSSSource.id == src.id).first() or src
                 src.last_failed_at = datetime.now(timezone.utc)
                 src.reliability_status = "Degraded"
                 src.last_error = str(exc)[:400]
@@ -135,12 +209,12 @@ class RSSService:
                         sync_type="rss",
                         status="failed",
                         records_processed=0,
-                        message=str(exc)[:400],
+                        message=src.last_error,
                     )
                 )
+                db.commit()
                 results.append({"source": src.name, "status": "failed", "error": str(exc)[:180]})
 
-        db.commit()
         return {"added_total": added_total, "sources": results}
 
 

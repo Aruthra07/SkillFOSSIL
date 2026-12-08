@@ -1,6 +1,9 @@
-function resolveApiBase(): string {
-  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
-    return process.env.NEXT_PUBLIC_API_BASE_URL;
+export function getApiBase(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+  if (configured) {
+    const clean = configured.replace(/\/+$/, "");
+    if (clean.endsWith("/api/v1")) return clean;
+    return `${clean}/api/v1`;
   }
   if (
     typeof window !== "undefined" &&
@@ -12,7 +15,7 @@ function resolveApiBase(): string {
   return "http://localhost:8000/api/v1";
 }
 
-export const API_BASE = resolveApiBase();
+export const API_BASE = getApiBase();
 
 export const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, "");
 
@@ -47,6 +50,7 @@ export async function apiFetch<T = any>(
   path: string,
   options: RequestInit & { skipAuth?: boolean } = {}
 ): Promise<T> {
+  const apiBase = getApiBase();
   const { access } = getStoredTokens();
   const headers = new Headers(options.headers || {});
   if (!options.skipAuth && access) {
@@ -56,18 +60,32 @@ export async function apiFetch<T = any>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err: any) {
+    throw new ApiError(
+      0,
+      `Unable to reach the backend API (${apiBase}). Verify the backend service is deployed and FRONTEND_ORIGIN / CORS allows this site.`
+    );
+  }
 
   if (!res.ok) {
     let detail = `Archive request failed (${res.status})`;
-    try {
-      const errJson = await res.json();
-      if (errJson?.detail) detail = errJson.detail;
-    } catch {
-      // ignore non-json error bodies
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      try {
+        const errJson = await res.json();
+        if (errJson?.detail) detail = errJson.detail;
+      } catch {
+        // ignore parse issues
+      }
+    } else if (res.status === 404 && apiBase === "/api/v1") {
+      detail =
+        "Backend API endpoint not found at /api/v1. Set NEXT_PUBLIC_API_BASE_URL in the Frontend Vercel project to your deployed Backend URL (ending in /api/v1) and redeploy.";
     }
     throw new ApiError(res.status, detail);
   }
