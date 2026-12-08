@@ -77,3 +77,4 @@ Open `http://localhost:3000`.
 - **Knowledge Keeper:** `keeper@heritage.example.org` / `ArchiveKeeper!2026`
 - **Reviewer:** `reviewer@heritage.example.org` / `ArchiveReviewer!2026`
 - **Administrator:** `admin@heritage.example.org` / `ArchiveAdmin!2026`
+# SkillFOSSIL
