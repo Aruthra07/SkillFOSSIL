@@ -1,0 +1,266 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+   ARCHIVAL EXPLORER — UNIFIED THEME DESIGN TOKEN SYSTEM
+   Modes: Daylight Explorer (default) | Candlelight Archive | Night Expedition
+   ============================================================================ */
+
+:root,
+html[data-theme="daylight"] {
+  --bg-canvas: #E8D3AA;
+  --surface-card: #F4E8CE;
+  --surface-elevated: #EFE0BE;
+  --surface-subtle: rgba(232, 211, 170, 0.55);
+
+  --text-primary: #211811;
+  --text-secondary: #392419;
+  --text-muted: #6B5D4D;
+  --text-heading: #211811;
+  --text-accent: #713C37;
+  --text-link: #713C37;
+
+  --border-primary: #80603A;
+  --border-subtle: rgba(128, 96, 58, 0.4);
+  --accent-gold: #B28A45;
+  --accent-burgundy: #713C37;
+  --accent-forest: #45513A;
+  --accent-terracotta: #A65F43;
+
+  --nav-bg: #392419;
+  --nav-text: #F4E8CE;
+  --nav-muted: #E8D3AA;
+  --nav-border: #B28A45;
+
+  --input-bg: #F4E8CE;
+  --input-text: #211811;
+  --input-border: #80603A;
+
+  --btn-primary-bg: #392419;
+  --btn-primary-text: #F4E8CE;
+  --btn-secondary-bg: #F4E8CE;
+  --btn-secondary-text: #392419;
+  --focus-ring: #713C37;
+}
+
+html[data-theme="candlelight"] {
+  --bg-canvas: #281910;
+  --surface-card: #362217;
+  --surface-elevated: #432B1E;
+  --surface-subtle: rgba(67, 43, 30, 0.72);
+
+  --text-primary: #F4E8CE;
+  --text-secondary: #E8D3AA;
+  --text-muted: #C4AE89;
+  --text-heading: #F7ECD5;
+  --text-accent: #E2B86B;
+  --text-link: #E2B86B;
+
+  --border-primary: #9E7843;
+  --border-subtle: rgba(178, 138, 69, 0.35);
+  --accent-gold: #C89E54;
+  --accent-burgundy: #9A4D46;
+  --accent-forest: #6B7D59;
+  --accent-terracotta: #C47657;
+
+  --nav-bg: #1E120B;
+  --nav-text: #F4E8CE;
+  --nav-muted: #D9C298;
+  --nav-border: #B28A45;
+
+  --input-bg: #24160E;
+  --input-text: #F4E8CE;
+  --input-border: #9E7843;
+
+  --btn-primary-bg: #B28A45;
+  --btn-primary-text: #211811;
+  --btn-secondary-bg: #432B1E;
+  --btn-secondary-text: #F4E8CE;
+  --focus-ring: #E2B86B;
+}
+
+html[data-theme="night"] {
+  --bg-canvas: #14100C;
+  --surface-card: #1F1812;
+  --surface-elevated: #281F18;
+  --surface-subtle: rgba(40, 31, 24, 0.78);
+
+  --text-primary: #EDE0C8;
+  --text-secondary: #D7C4A2;
+  --text-muted: #A6957A;
+  --text-heading: #F4E8CE;
+  --text-accent: #D1A95E;
+  --text-link: #D1A95E;
+
+  --border-primary: #7B603A;
+  --border-subtle: rgba(128, 96, 58, 0.35);
+  --accent-gold: #B28A45;
+  --accent-burgundy: #8E4741;
+  --accent-forest: #5F704F;
+  --accent-terracotta: #B66D50;
+
+  --nav-bg: #0E0B08;
+  --nav-text: #EDE0C8;
+  --nav-muted: #C2AF8E;
+  --nav-border: #80603A;
+
+  --input-bg: #18130E;
+  --input-text: #EDE0C8;
+  --input-border: #7B603A;
+
+  --btn-primary-bg: #80603A;
+  --btn-primary-text: #F4E8CE;
+  --btn-secondary-bg: #281F18;
+  --btn-secondary-text: #EDE0C8;
+  --focus-ring: #D1A95E;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+body {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse at 18% 12%, var(--surface-subtle) 0%, transparent 55%),
+    linear-gradient(var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
+  background-size: 100% 100%, 72px 72px, 72px 72px;
+  color: var(--text-primary);
+  font-family: var(--font-lora), var(--font-tamil), var(--font-devanagari), Georgia, serif;
+  min-height: 100vh;
+}
+
+/* Automatic font-script fallbacks across Tamil & Hindi */
+.font-display {
+  font-family: var(--font-cormorant), var(--font-tamil), var(--font-devanagari), Georgia, serif;
+}
+.font-heading {
+  font-family: var(--font-cinzel), var(--font-tamil), var(--font-devanagari), Georgia, serif;
+}
+.font-body {
+  font-family: var(--font-lora), var(--font-tamil), var(--font-devanagari), Georgia, serif;
+}
+.font-sans {
+  font-family: var(--font-source-sans), var(--font-tamil), var(--font-devanagari), system-ui, sans-serif;
+}
+.font-annotation {
+  font-family: var(--font-im-fell), var(--font-tamil), var(--font-devanagari), Georgia, serif;
+}
+
+/* Comfortable Tamil & Devanagari script breathing space */
+html[lang="ta"] body,
+html[lang="hi"] body {
+  line-height: 1.75;
+  letter-spacing: 0.01em;
+}
+
+.parchment-grain {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(255, 252, 240, 0.08), transparent 60%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(128, 96, 58, 0.02) 0px,
+      rgba(128, 96, 58, 0.02) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.cartography-surface {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  background-image:
+    radial-gradient(circle at center, var(--surface-subtle) 0%, transparent 82%),
+    linear-gradient(var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.leather-header {
+  background-color: var(--nav-bg);
+  color: var(--nav-text);
+  border-bottom: 2px solid var(--nav-border);
+}
+
+.engraved-border {
+  border: 1px solid var(--border-primary);
+  box-shadow:
+    inset 0 0 0 3px var(--surface-subtle),
+    0 12px 28px -14px rgba(0, 0, 0, 0.35);
+}
+
+/* Global form controls inherit theme tokens so Candlelight/Night stay crisp */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  background-color: var(--input-bg);
+  color: var(--input-text);
+  border-color: var(--input-border);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* Remap common legacy utility colors cleanly in dark themes */
+html[data-theme="candlelight"] .text-\[\#211811\],
+html[data-theme="night"] .text-\[\#211811\] {
+  color: var(--text-primary) !important;
+}
+html[data-theme="candlelight"] .text-\[\#392419\],
+html[data-theme="night"] .text-\[\#392419\] {
+  color: var(--text-secondary) !important;
+}
+html[data-theme="candlelight"] .text-\[\#713C37\],
+html[data-theme="night"] .text-\[\#713C37\] {
+  color: var(--text-accent) !important;
+}
+html[data-theme="candlelight"] .text-\[\#898071\],
+html[data-theme="night"] .text-\[\#898071\] {
+  color: var(--text-muted) !important;
+}
+html[data-theme="candlelight"] .bg-\[\#F4E8CE\],
+html[data-theme="night"] .bg-\[\#F4E8CE\],
+html[data-theme="candlelight"] [class*="bg-\[\#E8D3AA\]"],
+html[data-theme="night"] [class*="bg-\[\#E8D3AA\]"] {
+  background-color: var(--surface-elevated) !important;
+  color: var(--text-primary) !important;
+}
+html[data-theme="candlelight"] [class*="bg-\[\#F4E8CE\]"],
+html[data-theme="night"] [class*="bg-\[\#F4E8CE\]"] {
+  background-color: var(--surface-card) !important;
+  color: var(--text-primary) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-primary);
+  border: 1px solid var(--bg-canvas);
+}
