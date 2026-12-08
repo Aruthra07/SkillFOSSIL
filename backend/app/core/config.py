@@ -3,10 +3,17 @@ from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = BASE_DIR / "data"
-MEDIA_VAULT_DIR = DATA_DIR / "media_vault"
+import os
 
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+# Vercel allows temporary writes inside /tmp.
+if os.environ.get("VERCEL") == "1":
+    DATA_DIR = Path("/tmp/skillfossil-data")
+else:
+    DATA_DIR = BASE_DIR / "data"
+
+MEDIA_VAULT_DIR = DATA_DIR / "media_vault"
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
