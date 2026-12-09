@@ -1,3 +1,4 @@
+
 import os
 import tempfile
 from pathlib import Path
@@ -11,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 
 def _is_writable_dir(path: Path) -> bool:
-    """Verify whether a directory can actually be created and written to (handles read-only /var/task on Vercel)."""
+    """Check whether a directory can be created and written to."""
     try:
         path.mkdir(parents=True, exist_ok=True)
         probe = path / ".write_probe"
@@ -23,6 +24,7 @@ def _is_writable_dir(path: Path) -> bool:
 
 
 def _is_serverless_env() -> bool:
+    """Detect serverless environments such as Vercel."""
     return bool(
         os.environ.get("VERCEL")
         or os.environ.get("VERCEL_ENV")
@@ -34,8 +36,10 @@ def _is_serverless_env() -> bool:
 
 def _resolve_data_dir() -> Path:
     local_data = BASE_DIR / "data"
+
     if not _is_serverless_env() and _is_writable_dir(local_data):
         return local_data
+
     tmp_data = Path(tempfile.gettempdir()) / "skillfossil-data"
     tmp_data.mkdir(parents=True, exist_ok=True)
     return tmp_data
@@ -45,7 +49,10 @@ DATA_DIR = _resolve_data_dir()
 MEDIA_VAULT_DIR = DATA_DIR / "media_vault"
 MEDIA_VAULT_DIR.mkdir(parents=True, exist_ok=True)
 
-DEFAULT_SQLITE_URL = f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+DEFAULT_SQLITE_URL = (
+    f"sqlite:///{(DATA_DIR / 'heritage_archive.db').as_posix()}"
+)
+
 _STRING_DEFAULTS = {
     "APP_ENV": "development",
     "APP_NAME": "The Living Heritage Archive",
@@ -56,7 +63,10 @@ _STRING_DEFAULTS = {
     "GEMINI_MODEL": "gemini-2.5-flash",
     "GEMINI_EMBEDDING_MODEL": "text-embedding-004",
     "WHISPER_MODEL": "base",
-    "NOMINATIM_USER_AGENT": "TheLivingHeritageArchive/1.0 (https://github.com/Aruthra07/SkillFOSSIL)",
+    "NOMINATIM_USER_AGENT": (
+        "TheLivingHeritageArchive/1.0 "
+        "(https://github.com/Aruthra07/SkillFOSSIL)"
+    ),
 }
 
 
@@ -91,7 +101,7 @@ class Settings(BaseSettings):
     S3_REGION: str = ""
     S3_ENDPOINT_URL: str = ""
 
-    # Phase 2: Real-world Geo, Travel, Transport & Editorial Integrations
+    # Phase 2: Geo, Travel, Transport and Editorial Integrations
     NOMINATIM_USER_AGENT: str = _STRING_DEFAULTS["NOMINATIM_USER_AGENT"]
     OPENROUTESERVICE_API_KEY: str = ""
     MAPTILER_API_KEY: str = ""
@@ -120,17 +130,27 @@ class Settings(BaseSettings):
     )
     @classmethod
     def _fallback_empty_strings(cls, v: Any, info: Any) -> str:
-        # Handle Vercel env vars imported as empty strings ("") without breaking URLs, auth, or User-Agent headers
         if v is None or (isinstance(v, str) and not v.strip()):
             return _STRING_DEFAULTS.get(info.field_name, "")
         return str(v).strip()
 
-    @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES", "REFRESH_TOKEN_EXPIRE_DAYS", "MAX_UPLOAD_MB", mode="before")
+    @field_validator(
+        "ACCESS_TOKEN_EXPIRE_MINUTES",
+        "REFRESH_TOKEN_EXPIRE_DAYS",
+        "MAX_UPLOAD_MB",
+        mode="before",
+    )
     @classmethod
     def _fallback_empty_ints(cls, v: Any, info: Any) -> int:
-        defaults = {"ACCESS_TOKEN_EXPIRE_MINUTES": 60, "REFRESH_TOKEN_EXPIRE_DAYS": 14, "MAX_UPLOAD_MB": 100}
+        defaults = {
+            "ACCESS_TOKEN_EXPIRE_MINUTES": 60,
+            "REFRESH_TOKEN_EXPIRE_DAYS": 14,
+            "MAX_UPLOAD_MB": 100,
+        }
+
         if v is None or (isinstance(v, str) and not v.strip()):
             return defaults[info.field_name]
+
         try:
             return int(v)
         except (TypeError, ValueError):
@@ -139,38 +159,72 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> List[str]:
         origins: List[str] = []
+
         for raw in self.FRONTEND_ORIGIN.split(","):
             cleaned = raw.strip().rstrip("/")
             if cleaned and cleaned not in origins:
                 origins.append(cleaned)
-        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+
+        for env_key in (
+            "VERCEL_URL",
+            "VERCEL_BRANCH_URL",
+            "VERCEL_PROJECT_PRODUCTION_URL",
+        ):
             host = os.environ.get(env_key, "").strip().rstrip("/")
             if host:
-                origin = host if host.startswith("http") else f"https://{host}"
+                origin = (
+                    host if host.startswith("http")
+                    else f"https://{host}"
+                )
                 if origin not in origins:
                     origins.append(origin)
-        for default_origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+
+        for default_origin in (
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ):
             if default_origin not in origins:
                 origins.append(default_origin)
+
         return origins
 
 
 def _sanitize_database_url(raw_url: str) -> str:
     url = (raw_url or "").strip()
+
     if not url:
         return DEFAULT_SQLITE_URL
+
+    # Convert PostgreSQL URLs to the psycopg v3 SQLAlchemy dialect.
     if url.startswith("postgres://"):
-        return "postgresql://" + url[len("postgres://"):]
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+    # Preserve local SQLite support and Vercel's temporary storage handling.
     if url.startswith("sqlite") and ":memory:" not in url:
-        raw_path = url.split("sqlite:///", 1)[-1] if "sqlite:///" in url else ""
+        raw_path = (
+            url.split("sqlite:///", 1)[-1]
+            if "sqlite:///" in url
+            else ""
+        )
+
         if raw_path:
             target = Path(raw_path)
+
             if not target.is_absolute():
                 target = BASE_DIR / target
-            if _is_serverless_env() and not str(target).startswith(tempfile.gettempdir()):
+
+            if (
+                _is_serverless_env()
+                and not str(target).startswith(tempfile.gettempdir())
+            ):
                 return DEFAULT_SQLITE_URL
+
             if not _is_writable_dir(target.parent):
                 return DEFAULT_SQLITE_URL
+
     return url
 
 
