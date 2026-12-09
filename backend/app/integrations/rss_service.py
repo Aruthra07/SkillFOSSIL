@@ -2,6 +2,7 @@ import calendar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import html
+import logging
 import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -10,6 +11,7 @@ from urllib.parse import urljoin
 
 import feedparser
 import httpx
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -87,6 +89,9 @@ def _fetch_single_feed(src_id: str, feed_url: str) -> Tuple[str, Optional[bytes]
     return src_id, None, last_err or "Unknown feed fetch error"
 
 
+logger = logging.getLogger("skillfossil.rss")
+
+
 class RSSService:
     """Fetches and deduplicates verified heritage RSS/Atom feeds with publisher excerpts and authentic dates."""
 
@@ -95,16 +100,17 @@ class RSSService:
         if not sources:
             return {"added_total": 0, "sources": []}
 
-        # Preload known canonical URLs & fingerprints so concurrent feeds never collide with autoflush=False
-        seen_urls = {r[0] for r in db.query(RSSArticle.canonical_url).all() if r[0]}
-        seen_fps = {r[0] for r in db.query(RSSArticle.content_fingerprint).all() if r[0]}
-
+        # Fetch external feeds BEFORE loading DB deduplication snapshot so concurrent syncs never hold stale sets
+        source_specs = [(s.id, s.feed_url) for s in sources]
         fetched_map: Dict[str, Tuple[Optional[bytes], Optional[str]]] = {}
-        with ThreadPoolExecutor(max_workers=min(8, len(sources))) as pool:
-            futures = [pool.submit(_fetch_single_feed, s.id, s.feed_url) for s in sources]
+        with ThreadPoolExecutor(max_workers=min(8, len(source_specs))) as pool:
+            futures = [pool.submit(_fetch_single_feed, sid, furl) for sid, furl in source_specs]
             for fut in as_completed(futures):
                 sid, payload, err = fut.result()
                 fetched_map[sid] = (payload, err)
+
+        seen_urls = {r[0] for r in db.query(RSSArticle.canonical_url).all() if r[0]}
+        seen_fps = {r[0] for r in db.query(RSSArticle.content_fingerprint).all() if r[0]}
 
         added_total = 0
         results: List[Dict[str, Any]] = []
@@ -166,21 +172,27 @@ class RSSService:
                             region_tag = cand
                             break
 
-                    db.add(
-                        RSSArticle(
-                            rss_source_id=src.id,
-                            canonical_url=canon,
-                            content_fingerprint=fingerprint,
-                            title=title[:315],
-                            excerpt=excerpt,
-                            author=_strip_html(entry.get("author") or src.name)[:175],
-                            image_url=image_url[:590],
-                            category=src.category,
-                            region_tag=region_tag,
-                            published_at=pub_dt,
-                        )
-                    )
-                    added_for_src += 1
+                    try:
+                        with db.begin_nested():
+                            db.add(
+                                RSSArticle(
+                                    rss_source_id=src.id,
+                                    canonical_url=canon,
+                                    content_fingerprint=fingerprint,
+                                    title=title[:315],
+                                    excerpt=excerpt,
+                                    author=_strip_html(entry.get("author") or src.name)[:175],
+                                    image_url=image_url[:590],
+                                    category=src.category,
+                                    region_tag=region_tag,
+                                    published_at=pub_dt,
+                                )
+                            )
+                            db.flush()
+                        added_for_src += 1
+                    except IntegrityError:
+                        # Concurrent or duplicate canonical_url / fingerprint; skip cleanly without aborting feed sync
+                        continue
 
                 src.last_fetched_at = datetime.now(timezone.utc)
                 src.reliability_status = "Active"
@@ -198,22 +210,24 @@ class RSSService:
                 db.commit()
                 results.append({"source": src.name, "status": "success", "added": added_for_src})
             except Exception as exc:
+                logger.exception("RSS source sync failed for source=%s", src.name)
                 db.rollback()
                 src = db.query(RSSSource).filter(RSSSource.id == src.id).first() or src
                 src.last_failed_at = datetime.now(timezone.utc)
                 src.reliability_status = "Degraded"
-                src.last_error = str(exc)[:400]
+                safe_err = f"Temporary sync error ({type(exc).__name__})"
+                src.last_error = safe_err
                 db.add(
                     DataSyncLog(
                         source_name=src.name,
                         sync_type="rss",
                         status="failed",
                         records_processed=0,
-                        message=src.last_error,
+                        message=safe_err,
                     )
                 )
                 db.commit()
-                results.append({"source": src.name, "status": "failed", "error": str(exc)[:180]})
+                results.append({"source": src.name, "status": "failed", "error": safe_err})
 
         return {"added_total": added_total, "sources": results}
 

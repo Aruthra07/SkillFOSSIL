@@ -69,8 +69,14 @@ def seed_phase2(db: Session) -> None:
         ("PIB Ministry of Culture (India)", "Regional Stories", "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3", "https://pib.gov.in/", "Press Information Bureau, Government of India"),
     ]
     for fname, fcat, furl, fsite, fattr in verified_feeds:
-        if not db.query(RSSSource).filter(RSSSource.feed_url == furl).first():
+        existing_src = db.query(RSSSource).filter(RSSSource.feed_url == furl).first()
+        if not existing_src:
             db.add(RSSSource(name=fname, category=fcat, feed_url=furl, site_url=fsite, attribution=fattr))
+        elif "UniqueViolation" in (existing_src.last_error or "") or "[SQL:" in (existing_src.last_error or ""):
+            # Clear stale raw SQL error messages saved before per-article savepoint deduplication
+            existing_src.last_error = ""
+            if existing_src.last_fetched_at is not None:
+                existing_src.reliability_status = "Active"
     db.flush()
 
     if db.query(CulturalPlace).count() == 0:

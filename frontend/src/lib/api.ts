@@ -27,8 +27,8 @@ export function getApiBase(): string {
     if (disallowLoopback && isLoopbackUrl(configured)) {
       if (!_warnedConfig) {
         _warnedConfig = true;
-        console.error(
-          "[SkillFOSSIL] Ignoring loopback NEXT_PUBLIC_API_BASE_URL in production; using https://skillfossil.onrender.com/api/v1."
+        console.warn(
+          "[SkillFOSSIL] Ignoring loopback NEXT_PUBLIC_API_BASE_URL in production; using https://skillfossil.onrender.com/api/v1. Update NEXT_PUBLIC_API_BASE_URL in Vercel Environment Variables."
         );
       }
     } else {

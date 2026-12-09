@@ -294,3 +294,55 @@ def test_public_image_urls_use_upload_wikimedia_and_no_local_paths():
     assert norm_rec["image_url"] == "https://upload.wikimedia.org/wikipedia/commons/thumb/a/b/Test.jpg"
     assert norm_rec["creator"] == "Archivist"
     assert norm_rec["license"] == "CC BY-SA 4.0"
+
+
+def test_rss_sync_skips_duplicate_canonical_urls_without_degrading_source(monkeypatch):
+    from app.integrations import rss_service as rss_mod
+    from app.models.editorial import RSSArticle, RSSSource
+
+    eng, LocalSession = _make_isolated_session()
+    sample_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Test Heritage Feed</title>
+      <item><title>Duplicate Story A</title><link>https://example.org/story-1</link><description>First summary</description></item>
+      <item><title>Duplicate Story B</title><link>https://example.org/story-1</link><description>Same canonical URL</description></item>
+      <item><title>Fresh Story C</title><link>https://example.org/story-2</link><description>Second unique story</description></item>
+    </channel></rss>"""
+
+    monkeypatch.setattr(
+        rss_mod,
+        "_fetch_single_feed",
+        lambda sid, url: (sid, sample_xml, None),
+    )
+
+    with LocalSession() as db:
+        src = RSSSource(
+            name="Test Archive Journal",
+            category="Archaeology",
+            feed_url="https://example.org/rss.xml",
+            site_url="https://example.org/",
+            is_active=True,
+        )
+        db.add(src)
+        db.commit()
+
+        # Pre-seed duplicate canonical_url with different fingerprint to exercise IntegrityError SAVEPOINT
+        db.add(
+            RSSArticle(
+                rss_source_id=src.id,
+                canonical_url="https://example.org/story-1",
+                content_fingerprint="different-fingerprint-001",
+                title="Duplicate Story A",
+                excerpt="Existing summary",
+                category="Archaeology",
+            )
+        )
+        db.commit()
+
+        res = rss_mod.rss_service.sync_all_sources(db)
+        assert res["added_total"] == 1
+        assert res["sources"][0]["status"] == "success"
+        db.refresh(src)
+        assert src.reliability_status == "Active"
+        assert src.last_error == ""
+        assert db.query(RSSArticle).count() == 2
+    eng.dispose()

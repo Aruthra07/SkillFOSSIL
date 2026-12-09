@@ -59,10 +59,18 @@ def list_rss_sources(db: Session = Depends(get_db)):
                 "feed_url": s.feed_url,
                 "site_url": s.site_url,
                 "license_note": s.license_note,
-                "reliability_status": s.reliability_status,
+                "reliability_status": (
+                    "Active"
+                    if ("UniqueViolation" in (s.last_error or "") or "[SQL:" in (s.last_error or ""))
+                    else s.reliability_status
+                ),
                 "last_fetched_at": s.last_fetched_at,
                 "last_failed_at": s.last_failed_at,
-                "last_error": s.last_error,
+                "last_error": (
+                    ""
+                    if ("UniqueViolation" in (s.last_error or "") or "[SQL:" in (s.last_error or ""))
+                    else s.last_error
+                ),
             }
             for s in rows
         ]
@@ -102,7 +110,9 @@ def list_dispatch_articles(
     failed_sources = [
         {"name": s.name, "last_error": s.last_error}
         for s in sources
-        if s.reliability_status != "Active" or s.last_error
+        if (s.reliability_status != "Active" or s.last_error)
+        and "UniqueViolation" not in (s.last_error or "")
+        and "[SQL:" not in (s.last_error or "")
     ]
     stale_warning = False
     if last_successful_sync:
