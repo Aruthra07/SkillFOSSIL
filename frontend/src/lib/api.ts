@@ -1,19 +1,55 @@
+const PRODUCTION_API_BASE = "https://skillfossil.onrender.com/api/v1";
+
+function isLoopbackUrl(value: string): boolean {
+  const low = value.trim().toLowerCase();
+  return (
+    low.includes("://localhost") ||
+    low.includes("://127.0.0.1") ||
+    low.startsWith("localhost") ||
+    low.startsWith("127.0.0.1")
+  );
+}
+
+let _warnedConfig = false;
+
 export function getApiBase(): string {
   const configured = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+  const isProdBuild = process.env.NODE_ENV === "production";
+  const isBrowser = typeof window !== "undefined";
+  const isLocalHost =
+    isBrowser &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1");
+
   if (configured) {
-    const clean = configured.replace(/\/+$/, "");
-    if (clean.endsWith("/api/v1")) return clean;
-    return `${clean}/api/v1`;
-  }
-  const isLocalDev = process.env.NODE_ENV === "development";
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    if (isLocalDev && (host === "localhost" || host === "127.0.0.1")) {
-      return "http://localhost:8000/api/v1";
+    // Guard against accidentally imported localhost env vars (e.g. from .env.example) in production
+    const disallowLoopback = isProdBuild || (isBrowser && !isLocalHost);
+    if (disallowLoopback && isLoopbackUrl(configured)) {
+      if (!_warnedConfig) {
+        _warnedConfig = true;
+        console.error(
+          "[SkillFOSSIL] Ignoring loopback NEXT_PUBLIC_API_BASE_URL in production; using https://skillfossil.onrender.com/api/v1."
+        );
+      }
+    } else {
+      const clean = configured.replace(/\/+$/, "");
+      if (clean.endsWith("/api/v1")) return clean;
+      return `${clean}/api/v1`;
     }
-    return "/api/v1";
+  } else if (isProdBuild || (isBrowser && !isLocalHost)) {
+    if (!_warnedConfig) {
+      _warnedConfig = true;
+      console.warn(
+        "[SkillFOSSIL] NEXT_PUBLIC_API_BASE_URL was unset in production; using https://skillfossil.onrender.com/api/v1."
+      );
+    }
   }
-  return isLocalDev ? "http://localhost:8000/api/v1" : "";
+
+  if (!isProdBuild && (!isBrowser || isLocalHost)) {
+    return "http://localhost:8000/api/v1";
+  }
+
+  return PRODUCTION_API_BASE;
 }
 
 export function getApiOrigin(): string {
