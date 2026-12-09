@@ -8,10 +8,15 @@ from app.core.config import settings
 def _make_engine():
     url = settings.DATABASE_URL
     connect_args = {}
+    engine_kwargs = {"future": True}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
         connect_args["timeout"] = 30
-    engine = create_engine(url, connect_args=connect_args, future=True)
+    else:
+        # Recover cleanly from dropped SSL/idle PostgreSQL connections on Render
+        engine_kwargs["pool_pre_ping"] = True
+        engine_kwargs["pool_recycle"] = 300
+    engine = create_engine(url, connect_args=connect_args, **engine_kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
         def set_sqlite_pragma(dbapi_connection, _connection_record):

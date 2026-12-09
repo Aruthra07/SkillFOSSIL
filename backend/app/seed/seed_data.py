@@ -1,8 +1,15 @@
 import json
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy.orm import Session
 
-from app.core.rbac import ROLE_PERMISSIONS, RoleName
+from app.core.bootstrap import (
+    bootstrap_admin_user,
+    ensure_roles_and_permissions,
+    ensure_system_provenance_curator,
+)
+from app.core.config import settings
+from app.core.rbac import RoleName
 from app.core.security import hash_password
 from app.integrations.vector_store import vector_store
 from app.models.auth import Permission, Profile, Role, User
@@ -15,53 +22,73 @@ from app.models.skill_fossil import Practitioner, Skill, SkillDocumentation
 from app.seed.seed_phase2 import seed_phase2
 
 
-def seed_archive(db: Session) -> None:
-    if db.query(Role).count() == 0:
-        for role_enum in RoleName:
-            db.add(Role(name=role_enum.value, description=f"Archive role: {role_enum.value}"))
-        all_perms = sorted({p for perms in ROLE_PERMISSIONS.values() for p in perms if p != "*"})
-        for p_code in all_perms:
-            db.add(Permission(code=p_code, description=f"Permission {p_code}"))
-        db.flush()
+def seed_archive(db: Session, *, is_production: Optional[bool] = None) -> None:
+    try:
+        _seed_archive_impl(db, is_production=is_production)
+    except Exception:
+        db.rollback()
+        raise
 
-    if db.query(User).count() > 0:
+
+def _seed_archive_impl(db: Session, *, is_production: Optional[bool] = None) -> None:
+    prod_mode = settings.is_production if is_production is None else is_production
+    ensure_roles_and_permissions(db)
+
+    archive_already_seeded = (
+        db.query(CulturalRecord).count() > 0
+        and db.query(Source).count() > 0
+    )
+    if archive_already_seeded:
+        db.commit()
         seed_phase2(db)
+        bootstrap_admin_user(db)
         return
 
-    # Demonstration accounts for local evaluation & testing
-    demo_accounts = [
-        ("admin@heritage.example.org", "ArchiveAdmin!2026", "admin", "Chief Archivist"),
-        ("reviewer@heritage.example.org", "ArchiveReviewer!2026", "reviewer", "Editorial Reviewer"),
-        ("keeper@heritage.example.org", "ArchiveKeeper!2026", "knowledge_keeper", "Demonstration Knowledge Keeper"),
-        ("explorer@heritage.example.org", "ArchiveExplorer!2026", "explorer", "Archival Explorer"),
-    ]
-    users_by_role = {}
-    for email, pw, role, display_name in demo_accounts:
-        u = User(
-            email=email,
-            password_hash=hash_password(pw),
-            role=role,
-            is_verified=True,
-            is_active=True,
-        )
-        db.add(u)
-        db.flush()
-        db.add(
-            Profile(
-                user_id=u.id,
-                display_name=display_name,
-                preferred_language="en",
-                interests_json=json.dumps(["Handloom and textiles", "Traditional architecture", "Pottery"]),
-                preferred_categories_json=json.dumps(["CultureGraph", "SkillFossil", "HeritageAR"]),
-                onboarding_path="contribute" if role in ("admin", "reviewer", "knowledge_keeper") else "explore",
-                onboarding_completed=True,
-                region="South India",
+    if prod_mode:
+        # Never seed publicly known demo login accounts in production.
+        # Reference showcase items are owned by an inactive system provenance account.
+        curator = ensure_system_provenance_curator(db)
+        admin_user = curator
+        keeper_user = curator
+    else:
+        # Demonstration accounts for local development & automated tests
+        demo_accounts = [
+            ("admin@heritage.example.org", "ArchiveAdmin!2026", "admin", "Chief Archivist"),
+            ("reviewer@heritage.example.org", "ArchiveReviewer!2026", "reviewer", "Editorial Reviewer"),
+            ("keeper@heritage.example.org", "ArchiveKeeper!2026", "knowledge_keeper", "Demonstration Knowledge Keeper"),
+            ("explorer@heritage.example.org", "ArchiveExplorer!2026", "explorer", "Archival Explorer"),
+        ]
+        users_by_role = {}
+        for email, pw, role, display_name in demo_accounts:
+            existing = db.query(User).filter(User.email == email).first()
+            if existing:
+                users_by_role[role] = existing
+                continue
+            u = User(
+                email=email,
+                password_hash=hash_password(pw),
+                role=role,
+                is_verified=True,
+                is_active=True,
             )
-        )
-        users_by_role[role] = u
+            db.add(u)
+            db.flush()
+            db.add(
+                Profile(
+                    user_id=u.id,
+                    display_name=display_name,
+                    preferred_language="en",
+                    interests_json=json.dumps(["Handloom and textiles", "Traditional architecture", "Pottery"]),
+                    preferred_categories_json=json.dumps(["CultureGraph", "SkillFossil", "HeritageAR"]),
+                    onboarding_path="contribute" if role in ("admin", "reviewer", "knowledge_keeper") else "explore",
+                    onboarding_completed=True,
+                    region="South India",
+                )
+            )
+            users_by_role[role] = u
 
-    admin_user = users_by_role["admin"]
-    keeper_user = users_by_role["knowledge_keeper"]
+        admin_user = users_by_role["admin"]
+        keeper_user = users_by_role["knowledge_keeper"]
 
     # Verified archival reference records (clearly marked as demonstration summaries)
     src_chola = Source(
@@ -656,3 +683,4 @@ def seed_archive(db: Session) -> None:
 
     db.commit()
     seed_phase2(db)
+    bootstrap_admin_user(db)

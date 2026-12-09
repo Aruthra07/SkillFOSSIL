@@ -45,7 +45,7 @@ class GIProduct(Base):
     translations_json = Column(Text, default="{}", nullable=False)
     linked_skill_id = Column(String(36), ForeignKey("skills.id", ondelete="SET NULL"), nullable=True)
     linked_cultural_record_id = Column(String(36), ForeignKey("cultural_records.id", ondelete="SET NULL"), nullable=True)
-    verification_status = Column(String(48), default="Verified Official Registry Record", nullable=False)
+    verification_status = Column(String(120), default="Verified Official Registry Record", nullable=False)
     last_verified_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     is_demonstration = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

@@ -1,11 +1,15 @@
 
+import logging
 import os
+import secrets
 import tempfile
 from pathlib import Path
 from typing import Any, List
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger("skillfossil.config")
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -115,6 +119,11 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
     MAX_UPLOAD_MB: int = 100
 
+    # Optional one-time production administrator bootstrap
+    BOOTSTRAP_ADMIN_EMAIL: str = ""
+    BOOTSTRAP_ADMIN_PASSWORD: str = ""
+    BOOTSTRAP_ADMIN_NAME: str = "Chief Archivist"
+
     @field_validator(
         "APP_ENV",
         "APP_NAME",
@@ -155,6 +164,10 @@ class Settings(BaseSettings):
             return int(v)
         except (TypeError, ValueError):
             return defaults[info.field_name]
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() in {"production", "prod"}
 
     @property
     def cors_origins(self) -> List[str]:
@@ -228,5 +241,34 @@ def _sanitize_database_url(raw_url: str) -> str:
     return url
 
 
+_INSECURE_SECRET_VALUES = {
+    _STRING_DEFAULTS["SECRET_KEY"],
+    _STRING_DEFAULTS["MEDIA_SIGNING_SECRET"],
+    "change-this-to-a-long-random-hex-secret-in-production",
+    "change-this-to-another-long-random-hex-secret",
+}
+
+
+def enforce_production_secrets(cfg: Settings) -> None:
+    """Prevent hardcoded repository secrets from ever being used in production."""
+    if not cfg.is_production:
+        return
+
+    if cfg.SECRET_KEY in _INSECURE_SECRET_VALUES or len(cfg.SECRET_KEY.strip()) < 16:
+        cfg.SECRET_KEY = secrets.token_hex(32)
+        logger.warning(
+            "SECRET_KEY was unset or matched a default placeholder in production; "
+            "generated an ephemeral runtime key. Set a persistent SECRET_KEY env var on Render."
+        )
+
+    if cfg.MEDIA_SIGNING_SECRET in _INSECURE_SECRET_VALUES or len(cfg.MEDIA_SIGNING_SECRET.strip()) < 16:
+        cfg.MEDIA_SIGNING_SECRET = secrets.token_hex(32)
+        logger.warning(
+            "MEDIA_SIGNING_SECRET was unset or matched a default placeholder in production; "
+            "generated an ephemeral runtime key. Set a persistent MEDIA_SIGNING_SECRET env var on Render."
+        )
+
+
 settings = Settings()
 settings.DATABASE_URL = _sanitize_database_url(settings.DATABASE_URL)
+enforce_production_secrets(settings)

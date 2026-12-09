@@ -2397,34 +2397,57 @@ def seed_tn_gi_74(db: Session) -> int:
         }
 
         gp = db.query(GIProduct).filter(GIProduct.slug == item["slug"]).first()
-        if not gp:
-            gp = GIProduct(slug=item["slug"])
+        is_new = gp is None
+        if is_new:
+            gp = GIProduct(
+                slug=item["slug"],
+                name=item["name"],
+                tamil_name=item.get("tamil_name", ""),
+                alternate_names_json=json.dumps(item.get("alternate_names", []), ensure_ascii=False),
+                category=item["category"],
+                state="Tamil Nadu",
+                district=item["district"],
+                geographical_region=item["geographical_region"],
+                geographical_area=item.get("geographical_area", item["geographical_region"]),
+                latitude=item["lat"],
+                longitude=item["lng"],
+                boundary_geojson=boundary,
+                description=item["desc"],
+                detailed_description=item.get("detailed_description", item["desc"]),
+                traditional_method=item["method"],
+                geographical_characteristics=item["geo_char"],
+                historical_evolution=item["history"],
+                communities_involved=item["communities"],
+                materials_json=json.dumps(item.get("materials", []), ensure_ascii=False),
+                current_challenges=item["challenges"],
+                primary_image_json=json.dumps(primary_img, ensure_ascii=False),
+                image_gallery_json=json.dumps(gal, ensure_ascii=False),
+                secondary_sources_json=json.dumps(item.get("sources", []), ensure_ascii=False),
+                translations_json=json.dumps(translations, ensure_ascii=False),
+                verification_status=item["verification_status"],
+            )
             db.add(gp)
+        else:
+            # Backfill missing enrichment fields without overwriting curator-modified content
+            if not gp.tamil_name:
+                gp.tamil_name = item.get("tamil_name", "")
+            if not gp.alternate_names_json or gp.alternate_names_json == "[]":
+                gp.alternate_names_json = json.dumps(item.get("alternate_names", []), ensure_ascii=False)
+            if not gp.geographical_area:
+                gp.geographical_area = item.get("geographical_area", item["geographical_region"])
+            if not gp.boundary_geojson or gp.boundary_geojson == "{}":
+                gp.boundary_geojson = boundary
+            if not gp.detailed_description:
+                gp.detailed_description = item.get("detailed_description", item["desc"])
+            if not gp.primary_image_json or gp.primary_image_json == "{}":
+                gp.primary_image_json = json.dumps(primary_img, ensure_ascii=False)
+            if not gp.image_gallery_json or gp.image_gallery_json == "[]":
+                gp.image_gallery_json = json.dumps(gal, ensure_ascii=False)
+            if not gp.secondary_sources_json or gp.secondary_sources_json == "[]":
+                gp.secondary_sources_json = json.dumps(item.get("sources", []), ensure_ascii=False)
+            if not gp.translations_json or gp.translations_json == "{}":
+                gp.translations_json = json.dumps(translations, ensure_ascii=False)
 
-        gp.name = item["name"]
-        gp.tamil_name = item.get("tamil_name", "")
-        gp.alternate_names_json = json.dumps(item.get("alternate_names", []), ensure_ascii=False)
-        gp.category = item["category"]
-        gp.state = "Tamil Nadu"
-        gp.district = item["district"]
-        gp.geographical_region = item["geographical_region"]
-        gp.geographical_area = item.get("geographical_area", item["geographical_region"])
-        gp.latitude = item["lat"]
-        gp.longitude = item["lng"]
-        gp.boundary_geojson = boundary
-        gp.description = item["desc"]
-        gp.detailed_description = item.get("detailed_description", item["desc"])
-        gp.traditional_method = item["method"]
-        gp.geographical_characteristics = item["geo_char"]
-        gp.historical_evolution = item["history"]
-        gp.communities_involved = item["communities"]
-        gp.materials_json = json.dumps(item.get("materials", []), ensure_ascii=False)
-        gp.current_challenges = item["challenges"]
-        gp.primary_image_json = json.dumps(primary_img, ensure_ascii=False)
-        gp.image_gallery_json = json.dumps(gal, ensure_ascii=False)
-        gp.secondary_sources_json = json.dumps(item.get("sources", []), ensure_ascii=False)
-        gp.translations_json = json.dumps(translations, ensure_ascii=False)
-        gp.verification_status = item["verification_status"]
         if linked_skill_id and not gp.linked_skill_id:
             gp.linked_skill_id = linked_skill_id
 
@@ -2438,20 +2461,24 @@ def seed_tn_gi_74(db: Session) -> int:
             else "https://www.ipindia.gov.in/geographical-indications-track-application-list-of-registered-geographical-indications-and-authorised-users-part-a-register-list-of-registered-gi-of-india"
         )
         if not reg:
-            reg = GIRegistration(gi_product_id=gp.id, gi_source_id=gi_src.id)
+            if "Opposed" in item["verification_status"]:
+                reg_status = "Opposed / Under Review"
+            elif is_pending:
+                reg_status = "Pending / Under Examination"
+            else:
+                reg_status = "Registered"
+            reg = GIRegistration(
+                gi_product_id=gp.id,
+                gi_source_id=gi_src.id,
+                application_number=str(item["app_no"]),
+                certificate_number=str(item.get("cert_no", "")),
+                filing_date=str(item.get("filing", "")),
+                registration_date=str(item.get("reg_date", "")),
+                registration_status=reg_status,
+                applicant_name=str(item.get("applicant", "")),
+                official_registry_url=official_ref_url,
+            )
             db.add(reg)
-        reg.application_number = str(item["app_no"])
-        reg.certificate_number = str(item.get("cert_no", ""))
-        reg.filing_date = str(item.get("filing", ""))
-        reg.registration_date = str(item.get("reg_date", ""))
-        if "Opposed" in item["verification_status"]:
-            reg.registration_status = "Opposed / Under Review"
-        elif is_pending:
-            reg.registration_status = "Pending / Under Examination"
-        else:
-            reg.registration_status = "Registered"
-        reg.applicant_name = str(item.get("applicant", ""))
-        reg.official_registry_url = official_ref_url
         processed += 1
 
     # Enrich legacy non-TN seed products with verified photography & origin zones

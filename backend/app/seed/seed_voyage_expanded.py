@@ -1144,20 +1144,26 @@ def seed_voyage_expanded(db: Session) -> None:
         pl = places_by_slug.get(fd["place_slug"])
         existing = db.query(RegionalFood).filter(RegionalFood.slug == fd["slug"]).first()
         if existing:
-            existing.place_id = pl.id if pl else existing.place_id
-            existing.local_name = fd["local_name"]
-            existing.district = fd["district"]
-            existing.state = fd["state"]
-            existing.cuisine_subregion = fd["cuisine_subregion"]
-            existing.dish_category = fd["dish_category"]
-            existing.short_description = fd["short_description"]
-            existing.ingredients_json = json.dumps(fd["ingredients"])
-            existing.speciality_note = fd["speciality_note"]
-            existing.festival_tradition = fd["festival_tradition"]
-            existing.iconic_venues_json = json.dumps(fd["iconic_venues"])
-            existing.image_json = json.dumps(fd["image"])
-            existing.translations_json = json.dumps(fd["translations"])
-            existing.source_url = fd["source_url"]
+            if not existing.place_id and pl:
+                existing.place_id = pl.id
+            if not existing.local_name:
+                existing.local_name = fd["local_name"]
+            if not existing.cuisine_subregion:
+                existing.cuisine_subregion = fd["cuisine_subregion"]
+            if not existing.ingredients_json or existing.ingredients_json == "[]":
+                existing.ingredients_json = json.dumps(fd["ingredients"])
+            if not existing.speciality_note:
+                existing.speciality_note = fd["speciality_note"]
+            if not existing.festival_tradition:
+                existing.festival_tradition = fd["festival_tradition"]
+            if not existing.iconic_venues_json or existing.iconic_venues_json == "[]":
+                existing.iconic_venues_json = json.dumps(fd["iconic_venues"])
+            if not existing.image_json or existing.image_json == "{}":
+                existing.image_json = json.dumps(fd["image"])
+            if not existing.translations_json or existing.translations_json == "{}":
+                existing.translations_json = json.dumps(fd["translations"])
+            if not existing.source_url:
+                existing.source_url = fd["source_url"]
         else:
             db.add(
                 RegionalFood(
