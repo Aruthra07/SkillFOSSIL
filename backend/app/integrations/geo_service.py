@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.integrations.media_commons import normalize_image_list
 from app.models.atlas import AccommodationRecord, CulturalPlace, NearbyPlace
 from app.models.editorial import DataSyncLog, SourceProvenance
 
@@ -622,7 +623,7 @@ class GeoService:
             "festivals": json.loads(p.festivals_json or "[]"),
             "visitor_facilities": json.loads(p.visitor_facilities_json or "[]"),
             "accessibility_info": p.accessibility_info,
-            "gallery": json.loads(p.gallery_json or "[]"),
+            "gallery": normalize_image_list(json.loads(p.gallery_json or "[]")),
             "source_name": p.source_name,
             "source_url": p.source_url,
             "verification_status": p.verification_status,

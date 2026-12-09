@@ -12,7 +12,7 @@ from app.core.audit import record_audit_event
 from app.core.database import get_db
 from app.core.rbac import RoleName, require_roles
 from app.integrations.geo_service import haversine_km
-from app.integrations.media_commons import VERIFIED_HERITAGE_IMAGES
+from app.integrations.media_commons import VERIFIED_HERITAGE_IMAGES, normalize_image_list, normalize_image_record
 from app.models.atlas import AccommodationRecord, CulturalPlace, NearbyPlace
 from app.models.auth import User
 from app.models.editorial import DataSyncLog
@@ -109,17 +109,17 @@ def _is_registered(g: GIProduct, reg: Optional[GIRegistration]) -> bool:
 def _resolve_primary_image(g: GIProduct) -> Dict[str, Any]:
     primary = _safe_json(g.primary_image_json, {})
     if isinstance(primary, dict) and primary.get("image_url"):
-        return primary
+        return normalize_image_record(primary)
     fb_key = _SLUG_IMAGE_FALLBACK.get(g.slug, "")
     if fb_key and fb_key in VERIFIED_HERITAGE_IMAGES:
-        return VERIFIED_HERITAGE_IMAGES[fb_key]
+        return normalize_image_record(VERIFIED_HERITAGE_IMAGES[fb_key])
     return {}
 
 
 def _serialize_gi(g: GIProduct, db: Session, lang: str = "en") -> dict:
     reg = db.query(GIRegistration).filter(GIRegistration.gi_product_id == g.id).first()
     primary_img = _resolve_primary_image(g)
-    gallery = _safe_json(g.image_gallery_json, [])
+    gallery = normalize_image_list(_safe_json(g.image_gallery_json, []))
     if not gallery and primary_img.get("image_url"):
         gallery = [primary_img]
 

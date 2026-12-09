@@ -193,6 +193,7 @@ class Settings(BaseSettings):
                     origins.append(origin)
 
         for default_origin in (
+            "https://skill-fossil-q5i9.vercel.app",
             "http://localhost:3000",
             "http://127.0.0.1:3000",
         ):

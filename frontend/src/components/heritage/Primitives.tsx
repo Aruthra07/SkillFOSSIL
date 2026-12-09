@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { MuseumArtifactIcon, WaxSealEmblem } from "./EngravedIcons";
+import { normalizeMediaUrl } from "@/lib/api";
 
 export const ParchmentCard: React.FC<{
   children: React.ReactNode;
@@ -107,15 +108,30 @@ export const AttributedImage: React.FC<{
   provider?: string;
   className?: string;
 }> = ({ imageUrl, sourcePageUrl, creator, license, caption, alt, provider, className = "" }) => {
+  const resolvedUrl = normalizeMediaUrl(imageUrl);
   const [failed, setFailed] = useState(false);
 
-  if (!imageUrl || failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedUrl]);
+
+  if (!resolvedUrl || failed) {
     return (
       <div className={`flex flex-col items-center justify-center border border-[var(--border-primary)] bg-[var(--surface-elevated)] p-6 text-center ${className}`}>
         <MuseumArtifactIcon size={40} />
         <p className="mt-2 font-annotation text-xs italic text-[var(--text-muted)]">
           {caption || "Verified photograph currently unavailable; see cited archival record."}
         </p>
+        {sourcePageUrl && (
+          <a
+            href={sourcePageUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 font-sans text-[11px] font-semibold text-[var(--text-accent)] underline"
+          >
+            Source &amp; Licence ↗
+          </a>
+        )}
       </div>
     );
   }
@@ -124,7 +140,7 @@ export const AttributedImage: React.FC<{
     <figure className={`border border-[var(--border-primary)] bg-[var(--surface-elevated)] p-2 ${className}`}>
       <div className="overflow-hidden border border-[var(--border-subtle)] bg-[#1C140D]">
         <img
-          src={imageUrl}
+          src={resolvedUrl}
           alt={alt}
           loading="lazy"
           referrerPolicy="no-referrer"

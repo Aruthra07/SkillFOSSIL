@@ -3,8 +3,35 @@
 import React, { useEffect, useState } from "react";
 import { ArchiveStateBanner, BrassButton, OrnamentalDivider, ParchmentCard, WaxSealBadge } from "@/components/heritage/Primitives";
 import { MagnifyingGlassIcon, VintageCameraIcon } from "@/components/heritage/EngravedIcons";
-import { API_ORIGIN, apiFetch } from "@/lib/api";
+import { apiFetch, getApiOrigin, normalizeMediaUrl } from "@/lib/api";
 import { useArchive } from "@/components/layout/ArchiveProvider";
+
+function EchoImagePreview({ signedUrl, alt }: { signedUrl: string; alt: string }) {
+  const src = normalizeMediaUrl(signedUrl);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="flex items-center gap-3 border border-[var(--border-primary)] bg-[var(--surface-elevated)] p-4 text-xs text-[var(--text-muted)]">
+        <VintageCameraIcon size={28} />
+        <span>Uploaded image preview unavailable. If hosting uses ephemeral storage, configure S3 for persistent uploads.</span>
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="max-h-56 border border-[#80603A] object-cover"
+    />
+  );
+}
 
 export default function EchoArchiveWorkspacePage() {
   const { user, loading: authLoading, t } = useArchive();
@@ -192,7 +219,7 @@ export default function EchoArchiveWorkspacePage() {
                   <p className="font-body text-xs text-[#392419]">{hit.matched_excerpt}</p>
                   {hit.memory.asset?.signed_url && (
                     <a
-                      href={`${API_ORIGIN}${hit.memory.asset.signed_url}`}
+                      href={`${getApiOrigin()}${hit.memory.asset.signed_url}`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-block font-heading text-xs uppercase text-[#713C37] underline"
@@ -269,24 +296,20 @@ export default function EchoArchiveWorkspacePage() {
                   <h3 className="font-display text-2xl font-bold">{m.title}</h3>
                   {m.description && <p className="font-body text-sm text-[#392419]">{m.description}</p>}
                   {m.asset?.media_kind === "image" && m.asset?.signed_url && (
-                    <img
-                      src={`${API_ORIGIN}${m.asset.signed_url}`}
-                      alt={m.title}
-                      className="max-h-56 border border-[#80603A] object-cover"
-                    />
+                    <EchoImagePreview signedUrl={m.asset.signed_url} alt={m.title} />
                   )}
                   {m.asset?.media_kind === "audio" && m.asset?.signed_url && (
-                    <audio controls src={`${API_ORIGIN}${m.asset.signed_url}`} className="w-full" />
+                    <audio controls src={`${getApiOrigin()}${m.asset.signed_url}`} className="w-full" />
                   )}
                   {m.asset?.media_kind === "video" && m.asset?.signed_url && (
-                    <video controls src={`${API_ORIGIN}${m.asset.signed_url}`} className="max-h-56 w-full border border-[#80603A]" />
+                    <video controls src={`${getApiOrigin()}${m.asset.signed_url}`} className="max-h-56 w-full border border-[#80603A]" />
                   )}
                   {m.asset?.processing_notes && (
                     <p className="font-annotation text-xs italic text-[#898071]">{m.asset.processing_notes}</p>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                     {m.asset?.signed_url && (
-                      <a href={`${API_ORIGIN}${m.asset.signed_url}`} target="_blank" rel="noreferrer" className="font-heading text-xs uppercase text-[#713C37] underline">
+                      <a href={`${getApiOrigin()}${m.asset.signed_url}`} target="_blank" rel="noreferrer" className="font-heading text-xs uppercase text-[#713C37] underline">
                         Download Original
                       </a>
                     )}

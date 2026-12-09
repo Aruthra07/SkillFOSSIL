@@ -37,8 +37,18 @@ export const TraditionalFoodExplorer: React.FC<{ initialSubregion?: string }> = 
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [slowWake, setSlowWake] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowWake(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowWake(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const loadFoods = useCallback(
     async (offset = 0, append = false, sub = activeSubregion, qText = query) => {
@@ -88,7 +98,7 @@ export const TraditionalFoodExplorer: React.FC<{ initialSubregion?: string }> = 
           <WaxSealBadge label={t.voyageFoodTitle} tone="terracotta" showEmblem />
           <h2 className="font-display text-3xl font-bold mt-1">{t.voyageFoodTitle}</h2>
           <p className="font-sans text-xs text-[var(--text-muted)]">
-            {items.length} / {total}
+            {loading && items.length === 0 ? t.loadingText : `${items.length} / ${total}`}
           </p>
         </div>
 
@@ -141,10 +151,19 @@ export const TraditionalFoodExplorer: React.FC<{ initialSubregion?: string }> = 
         ))}
       </div>
 
-      {loading && <ArchiveStateBanner kind="loading" message={t.loadingText} />}
+      {loading && (
+        <div className="space-y-2">
+          <ArchiveStateBanner kind="loading" message={t.loadingText} />
+          {slowWake && (
+            <p className="font-annotation text-xs italic text-[var(--text-muted)]">
+              {t.wakingBackendHint}
+            </p>
+          )}
+        </div>
+      )}
       {error && <ArchiveStateBanner kind="error" message={error} onRetry={() => loadFoods(0, false, activeSubregion, query)} />}
 
-      {!loading && items.length === 0 ? (
+      {!loading && !error && items.length === 0 ? (
         <ArchiveStateBanner kind="empty" message="No traditional dishes matched this filter." />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

@@ -13,7 +13,7 @@ import {
 } from "@/components/heritage/Primitives";
 import { HandcraftedVesselIcon, BrassCompassIcon } from "@/components/heritage/EngravedIcons";
 import { AtlasMapMarker, MapLibreAtlas } from "@/components/atlas/MapLibreAtlas";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, normalizeMediaUrl } from "@/lib/api";
 import { useArchive } from "@/components/layout/ArchiveProvider";
 
 interface GIProductItem {
@@ -136,8 +136,13 @@ function GIThumbnail({
   className?: string;
   iconSize?: number;
 }) {
+  const resolvedSrc = normalizeMediaUrl(src);
   const [failed, setFailed] = useState(false);
-  if (!src || failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  if (!resolvedSrc || failed) {
     return (
       <div className={`flex items-center justify-center bg-[var(--surface-elevated)] ${className}`}>
         <HandcraftedVesselIcon size={iconSize} />
@@ -147,8 +152,9 @@ function GIThumbnail({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
+      loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
@@ -499,18 +505,12 @@ function GIExplorerContent() {
                         }}
                         className="flex w-full items-center gap-3 border-b border-[var(--border-subtle)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--surface-elevated)]"
                       >
-                        {sug.image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={sug.image_url}
-                            alt={sug.name}
-                            className="h-11 w-14 shrink-0 border border-[var(--border-subtle)] object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-11 w-14 shrink-0 items-center justify-center border border-[var(--border-subtle)] bg-[var(--surface-elevated)]">
-                            <HandcraftedVesselIcon size={20} />
-                          </div>
-                        )}
+                        <GIThumbnail
+                          src={sug.image_url}
+                          alt={sug.name}
+                          iconSize={20}
+                          className="h-11 w-14 shrink-0 border border-[var(--border-subtle)] object-cover"
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-display text-sm font-bold text-[var(--text-primary)]">

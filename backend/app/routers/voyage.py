@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.rbac import get_optional_current_user
+from app.integrations.media_commons import normalize_image_list
 from app.integrations.discovery_catalog import (
     DIAL_CATEGORY_MAP,
     TRAVEL_MODE_TRANSLATIONS,
@@ -102,7 +103,7 @@ def get_voyage_overview(
 
     destinations = []
     for p in places:
-        gallery = json.loads(p.gallery_json or "[]")
+        gallery = normalize_image_list(json.loads(p.gallery_json or "[]"))
         hl = highlights.get(p.id)
         if not hl:
             continue

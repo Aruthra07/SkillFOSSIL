@@ -2441,8 +2441,12 @@ def seed_tn_gi_74(db: Session) -> int:
                 gp.detailed_description = item.get("detailed_description", item["desc"])
             if not gp.primary_image_json or gp.primary_image_json == "{}":
                 gp.primary_image_json = json.dumps(primary_img, ensure_ascii=False)
+            elif "thumb.wikimedia.org" in gp.primary_image_json:
+                gp.primary_image_json = gp.primary_image_json.replace("https://thumb.wikimedia.org/", "https://upload.wikimedia.org/")
             if not gp.image_gallery_json or gp.image_gallery_json == "[]":
                 gp.image_gallery_json = json.dumps(gal, ensure_ascii=False)
+            elif "thumb.wikimedia.org" in gp.image_gallery_json:
+                gp.image_gallery_json = gp.image_gallery_json.replace("https://thumb.wikimedia.org/", "https://upload.wikimedia.org/")
             if not gp.secondary_sources_json or gp.secondary_sources_json == "[]":
                 gp.secondary_sources_json = json.dumps(item.get("sources", []), ensure_ascii=False)
             if not gp.translations_json or gp.translations_json == "{}":

@@ -1160,6 +1160,8 @@ def seed_voyage_expanded(db: Session) -> None:
                 existing.iconic_venues_json = json.dumps(fd["iconic_venues"])
             if not existing.image_json or existing.image_json == "{}":
                 existing.image_json = json.dumps(fd["image"])
+            elif "thumb.wikimedia.org" in existing.image_json:
+                existing.image_json = existing.image_json.replace("https://thumb.wikimedia.org/", "https://upload.wikimedia.org/")
             if not existing.translations_json or existing.translations_json == "{}":
                 existing.translations_json = json.dumps(fd["translations"])
             if not existing.source_url:

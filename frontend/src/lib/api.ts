@@ -5,19 +5,81 @@ export function getApiBase(): string {
     if (clean.endsWith("/api/v1")) return clean;
     return `${clean}/api/v1`;
   }
-  if (
-    typeof window !== "undefined" &&
-    window.location.hostname !== "localhost" &&
-    window.location.hostname !== "127.0.0.1"
-  ) {
+  const isLocalDev = process.env.NODE_ENV === "development";
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (isLocalDev && (host === "localhost" || host === "127.0.0.1")) {
+      return "http://localhost:8000/api/v1";
+    }
     return "/api/v1";
   }
-  return "http://localhost:8000/api/v1";
+  return isLocalDev ? "http://localhost:8000/api/v1" : "";
+}
+
+export function getApiOrigin(): string {
+  const base = getApiBase();
+  if (!base) return "";
+  return base.replace(/\/api\/v1\/?$/, "");
 }
 
 export const API_BASE = getApiBase();
 
-export const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, "");
+export const API_ORIGIN = getApiOrigin();
+
+/**
+ * Normalize public image URLs across Wikimedia CDN, museums, and signed backend paths.
+ * Rejects local-device paths (file://, C:\, /Users/, etc.) so production pages never
+ * request private filesystem or local-network resources.
+ */
+export function normalizeMediaUrl(rawUrl?: string | null): string {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return "";
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("file://") ||
+    /^[a-z]:[\\/]/i.test(trimmed) ||
+    lower.startsWith("/users/") ||
+    lower.startsWith("/home/") ||
+    lower.startsWith("/var/")
+  ) {
+    return "";
+  }
+
+  // Never preserve stale localhost backend origins in remote browser sessions
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (
+      host !== "localhost" &&
+      host !== "127.0.0.1" &&
+      (lower.startsWith("http://localhost") || lower.startsWith("http://127.0.0.1"))
+    ) {
+      const origin = getApiOrigin();
+      const rel = trimmed.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, "");
+      return origin && rel.startsWith("/") ? `${origin}${rel}` : "";
+    }
+  }
+
+  if (trimmed.startsWith("/api/")) {
+    const origin = getApiOrigin();
+    return origin ? `${origin}${trimmed}` : trimmed;
+  }
+
+  if (lower.startsWith("https://thumb.wikimedia.org/")) {
+    return "https://upload.wikimedia.org/" + trimmed.slice("https://thumb.wikimedia.org/".length);
+  }
+  if (lower.startsWith("http://thumb.wikimedia.org/")) {
+    return "https://upload.wikimedia.org/" + trimmed.slice("http://thumb.wikimedia.org/".length);
+  }
+  if (lower.startsWith("http://upload.wikimedia.org/")) {
+    return "https://upload.wikimedia.org/" + trimmed.slice("http://upload.wikimedia.org/".length);
+  }
+  if (lower.startsWith("http://commons.wikimedia.org/")) {
+    return "https://commons.wikimedia.org/" + trimmed.slice("http://commons.wikimedia.org/".length);
+  }
+
+  return trimmed;
+}
 
 const TOKEN_KEY = "lha_access_token";
 const REFRESH_KEY = "lha_refresh_token";
@@ -48,9 +110,16 @@ export class ApiError extends Error {
 
 export async function apiFetch<T = any>(
   path: string,
-  options: RequestInit & { skipAuth?: boolean } = {}
+  options: RequestInit & { skipAuth?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
   const apiBase = getApiBase();
+  if (!apiBase) {
+    throw new ApiError(
+      0,
+      "NEXT_PUBLIC_API_BASE_URL is not configured for this environment."
+    );
+  }
+
   const { access } = getStoredTokens();
   const headers = new Headers(options.headers || {});
   if (!options.skipAuth && access) {
@@ -60,20 +129,69 @@ export async function apiFetch<T = any>(
     headers.set("Content-Type", "application/json");
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${apiBase}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch (err: any) {
-    throw new ApiError(
-      0,
-      `Unable to reach the backend API (${apiBase}). Verify the backend service is deployed and FRONTEND_ORIGIN / CORS allows this site.`
-    );
-  }
+  const method = (options.method || "GET").toUpperCase();
+  const isRetryableGet = method === "GET";
+  const maxAttempts = isRetryableGet ? 2 : 1;
+  const timeoutMs = options.timeoutMs ?? 28000;
 
-  if (!res.ok) {
+  let lastErr: any = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const externalSignal = options.signal;
+    let abortedByCaller = false;
+    const onExternalAbort = () => {
+      abortedByCaller = true;
+      controller.abort();
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        abortedByCaller = true;
+        controller.abort();
+      } else {
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBase}${path}`, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+    } catch (err: any) {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+      if (abortedByCaller) {
+        throw new ApiError(0, "Request cancelled.");
+      }
+      lastErr = new ApiError(
+        0,
+        err?.name === "AbortError"
+          ? `Request to the archive server timed out (${apiBase}). The server may still be waking up; please retry.`
+          : `Unable to reach the backend API (${apiBase}). Verify the backend service is awake and FRONTEND_ORIGIN / CORS allows this site.`
+      );
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      throw lastErr;
+    }
+
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+
+    if (res.ok) {
+      return res.json() as Promise<T>;
+    }
+
+    // Retry once automatically when a free-tier Render service returns transient 502/503/504 during cold wake-up
+    if (isRetryableGet && [502, 503, 504].includes(res.status) && attempt + 1 < maxAttempts) {
+      await new Promise((r) => setTimeout(r, 1500));
+      continue;
+    }
+
     let detail = `Archive request failed (${res.status})`;
     const ct = res.headers.get("content-type") || "";
     if (ct.includes("application/json")) {
@@ -89,5 +207,6 @@ export async function apiFetch<T = any>(
     }
     throw new ApiError(res.status, detail);
   }
-  return res.json() as Promise<T>;
+
+  throw lastErr || new ApiError(0, "Archive request failed.");
 }

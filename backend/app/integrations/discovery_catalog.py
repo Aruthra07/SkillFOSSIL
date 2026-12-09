@@ -4,7 +4,11 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.integrations.media_commons import VERIFIED_HERITAGE_IMAGES
+from app.integrations.media_commons import (
+    VERIFIED_HERITAGE_IMAGES,
+    normalize_image_list,
+    normalize_image_record,
+)
 from app.models.atlas import CulturalPlace, HistoricalRecord
 from app.models.gi import GIProduct
 from app.models.heritage_ar import HeritageSite, HeritageTrail
@@ -241,7 +245,7 @@ def localize_food(fd: RegionalFood, lang: str = "en") -> Dict[str, Any]:
     trans = json.loads(fd.translations_json or "{}").get(lang, {})
     ingredients = json.loads(fd.ingredients_json or "[]")
     venues = json.loads(fd.iconic_venues_json or "[]")
-    img = json.loads(fd.image_json or "{}")
+    img = normalize_image_record(json.loads(fd.image_json or "{}"))
     return {
         "id": fd.id,
         "slug": fd.slug,
@@ -340,7 +344,7 @@ def build_category_items(db: Session, category_id: str, lang: str = "en") -> Lis
 
     if cat == "DESTINATION":
         for p in places:
-            gallery = json.loads(p.gallery_json or "[]")
+            gallery = normalize_image_list(json.loads(p.gallery_json or "[]"))
             hl = hl_by_place.get(p.id)
             hl_loc = localize_highlight(hl, lang) if hl else {}
             items.append(
@@ -428,7 +432,7 @@ def build_category_items(db: Session, category_id: str, lang: str = "en") -> Lis
             pl = places_by_id.get(hl.place_id)
             if not pl:
                 continue
-            gallery = json.loads(pl.gallery_json or "[]")
+            gallery = normalize_image_list(json.loads(pl.gallery_json or "[]"))
             hl_loc = localize_highlight(hl, lang)
             items.append(
                 {
@@ -460,7 +464,7 @@ def build_category_items(db: Session, category_id: str, lang: str = "en") -> Lis
             pl = places_by_id.get(hl.place_id)
             if not pl:
                 continue
-            gallery = json.loads(pl.gallery_json or "[]")
+            gallery = normalize_image_list(json.loads(pl.gallery_json or "[]"))
             hl_loc = localize_highlight(hl, lang)
             items.append(
                 {
@@ -489,7 +493,7 @@ def build_category_items(db: Session, category_id: str, lang: str = "en") -> Lis
             pl = places_by_id.get(hr.place_id)
             if not pl:
                 continue
-            gallery = json.loads(pl.gallery_json or "[]")
+            gallery = normalize_image_list(json.loads(pl.gallery_json or "[]"))
             items.append(
                 {
                     "id": f"hrec-{hr.id}",
@@ -518,7 +522,7 @@ def build_category_items(db: Session, category_id: str, lang: str = "en") -> Lis
         monument_slugs = {"thanjavur", "kanchipuram", "madurai", "kondapalli", "chettinad", "hampi", "konark", "tirunelveli"}
         for p in places:
             if p.slug in monument_slugs or any(w in p.place_category.lower() for w in ("temple", "fort", "monument", "mansion", "heritage")):
-                gallery = json.loads(p.gallery_json or "[]")
+                gallery = normalize_image_list(json.loads(p.gallery_json or "[]"))
                 hl = hl_by_place.get(p.id)
                 hl_loc = localize_highlight(hl, lang) if hl else {}
                 items.append(

@@ -214,6 +214,7 @@ const EN_DICT = {
 
   // Common States & Controls
   loadingText: "Opening archival folios...",
+  wakingBackendHint: "Connecting to the archive server — initial wake-up may take 20–40 seconds on free-tier hosting.",
   retryBtn: "Retry",
   saveBtn: "Save",
   deleteBtn: "Delete",
@@ -528,6 +529,7 @@ const TA_DICT: Record<TranslationKeys, string> = {
   readerProgress: "முன்னேற்றம்",
 
   loadingText: "ஆவணப் பக்கங்கள் திறக்கப்படுகின்றன...",
+  wakingBackendHint: "ஆவணச் சேவையகத்துடன் இணைக்கப்படுகிறது — முதல் தொடக்கத்திற்கு 20–40 விநாடிகள் ஆகலாம்.",
   retryBtn: "மீண்டும் முயற்சி",
   saveBtn: "சேமி",
   deleteBtn: "நீக்கு",
@@ -835,6 +837,7 @@ const HI_DICT: Record<TranslationKeys, string> = {
   readerProgress: "प्रगति",
 
   loadingText: "अभिलेख पृष्ठ खोले जा रहे हैं...",
+  wakingBackendHint: "अभिलेख सर्वर से कनेक्ट हो रहा है — प्रारंभिक लोड में 20–40 सेकंड लग सकते हैं।",
   retryBtn: "पुनः प्रयास करें",
   saveBtn: "सहेजें",
   deleteBtn: "हटाएं",

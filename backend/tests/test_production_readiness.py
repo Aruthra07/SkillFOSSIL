@@ -19,6 +19,11 @@ from app.core.database import Base
 from app.core.migrate import ALEMBIC_INI_PATH, run_migrations
 from app.core.security import verify_password
 from app.integrations.ai_service import ai_service
+from app.integrations.media_commons import (
+    VERIFIED_HERITAGE_IMAGES,
+    normalize_image_record,
+    normalize_image_url,
+)
 from app.integrations.vector_store import vector_store
 from app.main import app
 from app.models.auth import User
@@ -262,3 +267,30 @@ def test_alembic_upgrades_pre_alembic_67a8b5b_schema_and_uthukuli_vennai():
         assert uthukuli.name == "Uthukuli Vennai (Uthukuli Butter & Ghee)"
         assert uthukuli.verification_status == "Application Filed — Pending Examination (Not Registered)"
     eng.dispose()
+
+
+def test_public_image_urls_use_upload_wikimedia_and_no_local_paths():
+    for key, rec in VERIFIED_HERITAGE_IMAGES.items():
+        url = rec.get("image_url", "")
+        assert url.startswith("https://"), f"{key} must use https: {url}"
+        assert "thumb.wikimedia.org" not in url, f"{key} must not use thumb.wikimedia.org"
+        assert "localhost" not in url and "127.0.0.1" not in url
+        assert "file://" not in url and "blob:" not in url
+        assert rec.get("license"), f"{key} missing license"
+        assert rec.get("source_page_url"), f"{key} missing source_page_url"
+
+    upgraded = normalize_image_url(
+        "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Original_pattu_saree_trademark.jpg/960px-Original_pattu_saree_trademark.jpg"
+    )
+    assert upgraded.startswith("https://upload.wikimedia.org/")
+
+    norm_rec = normalize_image_record(
+        {
+            "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/b/Test.jpg",
+            "creator": "Archivist",
+            "license": "CC BY-SA 4.0",
+        }
+    )
+    assert norm_rec["image_url"] == "https://upload.wikimedia.org/wikipedia/commons/thumb/a/b/Test.jpg"
+    assert norm_rec["creator"] == "Archivist"
+    assert norm_rec["license"] == "CC BY-SA 4.0"

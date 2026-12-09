@@ -14,6 +14,34 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"<[^>]+>", "", raw or "").strip()
 
 
+def normalize_image_url(url: str) -> str:
+    """Ensure Wikimedia & open-access media URLs use reliable public HTTPS hosts."""
+    u = (url or "").strip()
+    if not u:
+        return ""
+    if u.startswith("https://thumb.wikimedia.org/"):
+        u = "https://upload.wikimedia.org/" + u[len("https://thumb.wikimedia.org/"):]
+    elif u.startswith("http://thumb.wikimedia.org/"):
+        u = "https://upload.wikimedia.org/" + u[len("http://thumb.wikimedia.org/"):]
+    elif u.startswith("http://upload.wikimedia.org/"):
+        u = "https://upload.wikimedia.org/" + u[len("http://upload.wikimedia.org/"):]
+    elif u.startswith("http://commons.wikimedia.org/"):
+        u = "https://commons.wikimedia.org/" + u[len("http://commons.wikimedia.org/"):]
+    return u
+
+
+def normalize_image_record(rec: Any) -> Any:
+    if isinstance(rec, dict) and rec.get("image_url"):
+        return {**rec, "image_url": normalize_image_url(str(rec["image_url"]))}
+    return rec
+
+
+def normalize_image_list(items: Any) -> List[Any]:
+    if not isinstance(items, list):
+        return []
+    return [normalize_image_record(item) for item in items]
+
+
 class MediaCommonsService:
     """Fetches real open-access cultural/historical images with creator, license, and source page attribution."""
 
@@ -53,7 +81,7 @@ class MediaCommonsService:
                     or url_lower.endswith((".svg", ".pdf", ".djvu", ".tif", ".webm", ".ogv"))
                 ):
                     continue
-                img_url = img_url.split("?")[0]
+                img_url = normalize_image_url(img_url.split("?")[0])
                 meta = ii.get("extmetadata", {})
                 items.append(
                     {
@@ -174,7 +202,7 @@ media_commons_service = MediaCommonsService()
 # Verified subject-matched Wikimedia Commons & Met Open Access records fetched and inspected
 VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
     "brihadeeswarar": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4a/An_elephant_relief_on_the_Brihadisvara_Temple%2C_Thanjavur.jpg/960px-An_elephant_relief_on_the_Brihadisvara_Temple%2C_Thanjavur.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/An_elephant_relief_on_the_Brihadisvara_Temple%2C_Thanjavur.jpg/960px-An_elephant_relief_on_the_Brihadisvara_Temple%2C_Thanjavur.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:An_elephant_relief_on_the_Brihadisvara_Temple,_Thanjavur.jpg",
         "creator": "Matthew T Rader",
         "license": "CC BY-SA 4.0",
@@ -182,7 +210,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "brihadeeswarar_wide": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Brihadeeswarar_Temple_02.jpg/960px-Brihadeeswarar_Temple_02.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Brihadeeswarar_Temple_02.jpg/960px-Brihadeeswarar_Temple_02.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Brihadeeswarar_Temple_02.jpg",
         "creator": "Bernard Gagnon",
         "license": "CC BY-SA 3.0",
@@ -190,7 +218,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "thanjavur_palace": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Maratha_palace_in_Thanjavur.jpg/960px-Maratha_palace_in_Thanjavur.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/14/Maratha_palace_in_Thanjavur.jpg/960px-Maratha_palace_in_Thanjavur.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Maratha_palace_in_Thanjavur.jpg",
         "creator": "MoitrayeeSoumen",
         "license": "CC BY-SA 4.0",
@@ -198,7 +226,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kanchipuram_temple": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Kailasanathar_Temple._Kanchipuram%2C_TamilNadu.jpg/960px-Kailasanathar_Temple._Kanchipuram%2C_TamilNadu.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/32/Kailasanathar_Temple._Kanchipuram%2C_TamilNadu.jpg/960px-Kailasanathar_Temple._Kanchipuram%2C_TamilNadu.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Kailasanathar_Temple._Kanchipuram,_TamilNadu.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 3.0",
@@ -206,7 +234,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kanchipuram_silk": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Original_pattu_saree_trademark.jpg/960px-Original_pattu_saree_trademark.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/13/Original_pattu_saree_trademark.jpg/960px-Original_pattu_saree_trademark.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Original_pattu_saree_trademark.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 4.0",
@@ -214,7 +242,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "aranmula_kannadi": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/ARANMULA_KANNADI_RAW.jpg/960px-ARANMULA_KANNADI_RAW.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1d/ARANMULA_KANNADI_RAW.jpg/960px-ARANMULA_KANNADI_RAW.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:ARANMULA_KANNADI_RAW.jpg",
         "creator": "Captainofhope",
         "license": "CC BY-SA 3.0",
@@ -222,7 +250,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kondapalli_toys": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/00/Kondapalli_Toys_from_Sangraha_Andhra_Vijnana_Kosham_Volume_Three_%28page_90A_crop%29.jpg/960px-Kondapalli_Toys_from_Sangraha_Andhra_Vijnana_Kosham_Volume_Three_%28page_90A_crop%29.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/00/Kondapalli_Toys_from_Sangraha_Andhra_Vijnana_Kosham_Volume_Three_%28page_90A_crop%29.jpg/960px-Kondapalli_Toys_from_Sangraha_Andhra_Vijnana_Kosham_Volume_Three_%28page_90A_crop%29.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Kondapalli_Toys_from_Sangraha_Andhra_Vijnana_Kosham_Volume_Three_(page_90A_crop).jpg",
         "creator": "Sangraha Andhra Vijnana Kosham Editorial Board",
         "license": "Public domain",
@@ -230,7 +258,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kondapalli_fort": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/Kondapalli_Fort.jpg/960px-Kondapalli_Fort.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/50/Kondapalli_Fort.jpg/960px-Kondapalli_Fort.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Kondapalli_Fort.jpg",
         "creator": "Vedaradha",
         "license": "CC0",
@@ -246,7 +274,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "thanjavur_art_plate": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ec/Tanjore_Plate_V1.jpg/960px-Tanjore_Plate_V1.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Tanjore_Plate_V1.jpg/960px-Tanjore_Plate_V1.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Tanjore_Plate_V1.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 3.0",
@@ -254,7 +282,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "madurai_sungudi": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/Bandhani%2C_Tie_dye_dresses_drying_in_Jaipur.jpg/960px-Bandhani%2C_Tie_dye_dresses_drying_in_Jaipur.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/Bandhani%2C_Tie_dye_dresses_drying_in_Jaipur.jpg/960px-Bandhani%2C_Tie_dye_dresses_drying_in_Jaipur.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Bandhani,_Tie_dye_dresses_drying_in_Jaipur.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY 2.0",
@@ -262,7 +290,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "chettinad_kottan": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/PUNI_-_THE_ART_OF_PALM_LEAF_FOLDING.jpg/960px-PUNI_-_THE_ART_OF_PALM_LEAF_FOLDING.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/PUNI_-_THE_ART_OF_PALM_LEAF_FOLDING.jpg/960px-PUNI_-_THE_ART_OF_PALM_LEAF_FOLDING.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:PUNI_-_THE_ART_OF_PALM_LEAF_FOLDING.jpg",
         "creator": "Lucidoadrian",
         "license": "CC BY-SA 4.0",
@@ -270,7 +298,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "athangudi_tiles": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Athangudi_tiles_01.jpg/960px-Athangudi_tiles_01.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b3/Athangudi_tiles_01.jpg/960px-Athangudi_tiles_01.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Athangudi_tiles_01.jpg",
         "creator": "Saif Arash",
         "license": "CC BY-SA 4.0",
@@ -278,7 +306,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "madurai": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Madurai%2C_India.jpg/960px-Madurai%2C_India.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2f/Madurai%2C_India.jpg/960px-Madurai%2C_India.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Madurai,_India.jpg",
         "creator": "Bernard Gagnon",
         "license": "CC BY-SA 3.0",
@@ -286,7 +314,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "madurai_courtyard": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Sri_Meenakshi_Devasthanam_Temple_from_courtyard.jpg/960px-Sri_Meenakshi_Devasthanam_Temple_from_courtyard.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/Sri_Meenakshi_Devasthanam_Temple_from_courtyard.jpg/960px-Sri_Meenakshi_Devasthanam_Temple_from_courtyard.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Sri_Meenakshi_Devasthanam_Temple_from_courtyard.jpg",
         "creator": "Jim Evans",
         "license": "CC BY-SA 4.0",
@@ -294,7 +322,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "madurai_jigarthanda": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Madurai_Jigarthanda.jpg/960px-Madurai_Jigarthanda.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Madurai_Jigarthanda.jpg/960px-Madurai_Jigarthanda.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Madurai_Jigarthanda.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 4.0",
@@ -302,7 +330,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kanchipuram_idli": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/Idli_Sambar%28South_Indian%29.jpg/960px-Idli_Sambar%28South_Indian%29.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/Idli_Sambar%28South_Indian%29.jpg/960px-Idli_Sambar%28South_Indian%29.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Idli_Sambar(South_Indian).jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 4.0",
@@ -310,7 +338,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "thanjavur_filter_coffee": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/South_Indian_filter_coffee_served_in_traditional_stainless_steel_davara_and_tumbler_at_Rameshwaram_Cafe_in_Bengaluru_Airport%2C_India.jpg/960px-South_Indian_filter_coffee_served_in_traditional_stainless_steel_davara_and_tumbler_at_Rameshwaram_Cafe_in_Bengaluru_Airport%2C_India.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/South_Indian_filter_coffee_served_in_traditional_stainless_steel_davara_and_tumbler_at_Rameshwaram_Cafe_in_Bengaluru_Airport%2C_India.jpg/960px-South_Indian_filter_coffee_served_in_traditional_stainless_steel_davara_and_tumbler_at_Rameshwaram_Cafe_in_Bengaluru_Airport%2C_India.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:South_Indian_filter_coffee_served_in_traditional_stainless_steel_davara_and_tumbler_at_Rameshwaram_Cafe_in_Bengaluru_Airport,_India.jpg",
         "creator": "Dev Jadiya",
         "license": "CC BY-SA 4.0",
@@ -318,7 +346,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "aranmula_sadya": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Traditional_Onam_Sadya_2024.jpg/960px-Traditional_Onam_Sadya_2024.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/33/Traditional_Onam_Sadya_2024.jpg/960px-Traditional_Onam_Sadya_2024.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Traditional_Onam_Sadya_2024.jpg",
         "creator": "Bhuvana Meenakshi",
         "license": "CC BY 4.0",
@@ -326,7 +354,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kondapalli_pootharekulu": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Pootharekulu_1.jpg/960px-Pootharekulu_1.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/Pootharekulu_1.jpg/960px-Pootharekulu_1.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Pootharekulu_1.jpg",
         "creator": "Wikimedia Commons contributor",
         "license": "CC BY-SA 4.0",
@@ -350,7 +378,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "tirunelveli_halwa": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Tirunelveli_halwa_special.jpg/960px-Tirunelveli_halwa_special.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tirunelveli_halwa_special.jpg/960px-Tirunelveli_halwa_special.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Tirunelveli_halwa_special.jpg",
         "creator": "Dhivya Bharathi Official",
         "license": "CC BY-SA 4.0",
@@ -358,7 +386,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kovilpatti_kadalai_mittai": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Peanut_Chikki_With_Caramel.jpg/960px-Peanut_Chikki_With_Caramel.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Peanut_Chikki_With_Caramel.jpg/960px-Peanut_Chikki_With_Caramel.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Peanut_Chikki_With_Caramel.jpg",
         "creator": "Prakrutim",
         "license": "CC BY-SA 4.0",
@@ -374,7 +402,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kozhukattai": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/Kozhukattai_flower_shaped.jpg/960px-Kozhukattai_flower_shaped.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/ff/Kozhukattai_flower_shaped.jpg/960px-Kozhukattai_flower_shaped.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Kozhukattai_flower_shaped.jpg",
         "creator": "Shafana jasmine",
         "license": "CC BY-SA 4.0",
@@ -382,7 +410,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kuzhi_paniyaram": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Kuzhi_Paniyaram.jpg/960px-Kuzhi_Paniyaram.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Kuzhi_Paniyaram.jpg/960px-Kuzhi_Paniyaram.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Kuzhi_Paniyaram.jpg",
         "creator": "Ishwar",
         "license": "CC BY 2.0",
@@ -390,7 +418,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kambu_koozh": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/09/Millet_Porridge_%28Koozh%29_sales_in_Tamil_Nadu_2_Jeg.jpg/960px-Millet_Porridge_%28Koozh%29_sales_in_Tamil_Nadu_2_Jeg.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/Millet_Porridge_%28Koozh%29_sales_in_Tamil_Nadu_2_Jeg.jpg/960px-Millet_Porridge_%28Koozh%29_sales_in_Tamil_Nadu_2_Jeg.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Millet_Porridge_(Koozh)_sales_in_Tamil_Nadu_2_Jeg.jpg",
         "creator": "PJeganathan",
         "license": "CC BY-SA 4.0",
@@ -398,7 +426,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "chettinad_masala": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d6/Chicken_Chettinadu_-_Calcutta_16_2026-07-11.jpg/960px-Chicken_Chettinadu_-_Calcutta_16_2026-07-11.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d6/Chicken_Chettinadu_-_Calcutta_16_2026-07-11.jpg/960px-Chicken_Chettinadu_-_Calcutta_16_2026-07-11.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Chicken_Chettinadu_-_Calcutta_16_2026-07-11.jpg",
         "creator": "Andy Li",
         "license": "CC0",
@@ -406,7 +434,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "kari_dosa": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/Mutton_gravy.png/960px-Mutton_gravy.png",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/19/Mutton_gravy.png/960px-Mutton_gravy.png",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Mutton_gravy.png",
         "creator": "Keerthiga",
         "license": "CC BY-SA 4.0",
@@ -422,7 +450,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "mysore_pak": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/Ghee_Mysore_Pak.jpg/960px-Ghee_Mysore_Pak.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Ghee_Mysore_Pak.jpg/960px-Ghee_Mysore_Pak.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Ghee_Mysore_Pak.jpg",
         "creator": "Vaidehi Pujary",
         "license": "CC BY-SA 4.0",
@@ -430,7 +458,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "bisi_bele_bath": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Bisi_Bele_Bath-Diu-DSC001.jpg/960px-Bisi_Bele_Bath-Diu-DSC001.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Bisi_Bele_Bath-Diu-DSC001.jpg/960px-Bisi_Bele_Bath-Diu-DSC001.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Bisi_Bele_Bath-Diu-DSC001.jpg",
         "creator": "Mahi Gajwani",
         "license": "CC BY-SA 4.0",
@@ -438,7 +466,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "hampi_chariot": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/Hampi_Garuda_stone_chariot.jpg/960px-Hampi_Garuda_stone_chariot.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Hampi_Garuda_stone_chariot.jpg/960px-Hampi_Garuda_stone_chariot.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Hampi_Garuda_stone_chariot.jpg",
         "creator": "Rama Warrier",
         "license": "CC BY-SA 4.0",
@@ -446,7 +474,7 @@ VERIFIED_HERITAGE_IMAGES: Dict[str, Dict[str, str]] = {
         "provider": "Wikimedia Commons",
     },
     "konark_wheel": {
-        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Stone_wheel_engraved_in_the_13th_century_built_Konark_Sun_Temple_in_Orissa%2C_India.jpg/960px-Stone_wheel_engraved_in_the_13th_century_built_Konark_Sun_Temple_in_Orissa%2C_India.jpg",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b3/Stone_wheel_engraved_in_the_13th_century_built_Konark_Sun_Temple_in_Orissa%2C_India.jpg/960px-Stone_wheel_engraved_in_the_13th_century_built_Konark_Sun_Temple_in_Orissa%2C_India.jpg",
         "source_page_url": "https://commons.wikimedia.org/wiki/File:Stone_wheel_engraved_in_the_13th_century_built_Konark_Sun_Temple_in_Orissa,_India.jpg",
         "creator": "Subhrajyoti07",
         "license": "CC BY-SA 4.0",
